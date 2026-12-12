@@ -263,11 +263,13 @@ namespace Certitude
             footer.Children.Add(status);
 
             // Show file metadata and mirror selected filenames into the editable selection field.
-            files.Columns.Add(new DataGridTextColumn { Header = "Name", Binding = new Binding("Name"),
+            files.Columns.Add(new DataGridTextColumn { Header = "Name", Binding = new Binding(nameof(FileChoice.Name)),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-            files.Columns.Add(new DataGridTextColumn { Header = "Type", Binding = new Binding("Type"), Width = 100 });
-            var modified = new DataGridTextColumn { Header = "Modified (UTC)", SortMemberPath = "Modified",
-                Binding = TimeDisplay.Binding("Modified", "yyyy-MM-dd HH:mm"), Width = 160 };
+            files.Columns.Add(new DataGridTextColumn { Header = "Type",
+                Binding = new Binding(nameof(FileChoice.Type)), Width = 100 });
+            var modified = new DataGridTextColumn { Header = "Modified (UTC)",
+                SortMemberPath = nameof(FileChoice.Modified),
+                Binding = TimeDisplay.Binding(nameof(FileChoice.Modified), "yyyy-MM-dd HH:mm"), Width = 160 };
             TimeDisplay.Label(modified, DataGridColumn.HeaderProperty, "Modified (UTC)");
             files.Columns.Add(modified);
             BusyCursor.OnSorting(files);
@@ -335,11 +337,12 @@ namespace Certitude
                 folder.Text = path;
                 files.ItemsSource = null;
                 status.Text = "Reading Folder…";
+                const int displayLimit = 5000;
                 var pattern = patterns[Math.Max(0, formats.SelectedIndex)].Split(';');
                 var rows = await Task.Run(() => new DirectoryInfo(path).EnumerateFileSystemInfos()
                     .Where(item => (item.Attributes & FileAttributes.Directory) != 0 || pattern.Any(filter =>
                         filter == "*.*" || item.Name.EndsWith(filter.TrimStart('*'), StringComparison.OrdinalIgnoreCase)))
-                    .Take(5001).Select(item => new FileChoice
+                    .Take(displayLimit + 1).Select(item => new FileChoice
                     {
                         Name = item.Name, Path = item.FullName, Directory = (item.Attributes & FileAttributes.Directory) != 0,
                         Modified = item.LastWriteTimeUtc
@@ -347,9 +350,9 @@ namespace Certitude
 
                 // Publish only the current request and cap the displayed list while allowing full-path entry.
                 if (request != generation) return;
-                files.ItemsSource = rows.Take(5000).ToArray();
-                status.Text = rows.Length > 5000 ? "Showing 5,000 Entries. Enter A Full Path To Select Another File." :
-                    rows.Length + " Entries";
+                files.ItemsSource = rows.Take(displayLimit).ToArray();
+                status.Text = rows.Length > displayLimit ?
+                    "Showing 5,000 Entries. Enter A Full Path To Select Another File." : rows.Length + " Entries";
             }
             catch (Exception error) { if (request == generation) status.Text = CaAdministration.Error(error); }
         }

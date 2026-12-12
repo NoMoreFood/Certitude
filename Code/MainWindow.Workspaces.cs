@@ -140,7 +140,7 @@ namespace Certitude
         private void RestoreViewControls(BrowserView view)
         {
             // Validate once and suppress live filtering while replacing the browser controls.
-            view.Validate(false);
+            view.Validate(named: false);
             var filter = view.Query(DateTime.UtcNow);
             WithoutFiltering(() =>
             {
@@ -254,7 +254,7 @@ namespace Certitude
                 if (name == null) return;
                 // Enforce case-insensitive names and preserve the pin state when replacing a view.
                 view.Name = name;
-                view.Validate(true);
+                view.Validate(named: true);
                 var existing = savedWorkspace.Views.FirstOrDefault(value =>
                     value.Name.Equals(view.Name, StringComparison.OrdinalIgnoreCase));
                 if (existing != null && !await Dialogs.Confirm(this, "Replace Saved View", "Replace '" + existing.Name +
@@ -277,7 +277,7 @@ namespace Certitude
                 if (name == null || !savedWorkspace.Views.Contains(view)) return;
                 var renamed = view.Copy();
                 renamed.Name = name;
-                renamed.Validate(true);
+                renamed.Validate(named: true);
                 if (savedWorkspace.Views.Any(value => value != view &&
                     value.Name.Equals(renamed.Name, StringComparison.OrdinalIgnoreCase)))
                     throw new ArgumentException("A view with that name already exists.");
@@ -318,12 +318,15 @@ namespace Certitude
             var actions = new WrapPanel();
             DockPanel.SetDock(actions, Dock.Bottom);
             viewsPanel.Children.Add(actions);
+
             // List saved view identities and pin state without making the grid itself editable.
             var grid = new DataGrid { SelectionMode = DataGridSelectionMode.Single };
-            grid.Columns.Add(new DataGridTextColumn { Header = "View", Binding = new Binding("Name"),
+            grid.Columns.Add(new DataGridTextColumn { Header = "View", Binding = new Binding(nameof(BrowserView.Name)),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-            grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Pinned", Binding = new Binding("Pinned"), Width = 64 });
-            grid.Columns.Add(new DataGridTextColumn { Header = "Certificate Authority", Binding = new Binding("Configuration"),
+            grid.Columns.Add(new DataGridCheckBoxColumn { Header = "Pinned",
+                Binding = new Binding(nameof(BrowserView.Pinned)), Width = 64 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Certificate Authority",
+                Binding = new Binding(nameof(BrowserView.Configuration)),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
             void Reload() => grid.ItemsSource = savedWorkspace.Views.OrderBy(view => view.Name,
                 StringComparer.OrdinalIgnoreCase).ToArray();

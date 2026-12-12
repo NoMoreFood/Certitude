@@ -95,7 +95,7 @@ namespace Certitude
                 catch (OperationCanceledException) { throw; }
                 catch (Exception error) { Failed("CA metadata", error); }
 
-                // shortcut: Sample the newest issued certificate; expand when historical CDP coverage is required.
+                // Sample the newest issued certificate. Older certificates may advertise different URLs.
                 token.ThrowIfCancellationRequested();
                 try
                 {
@@ -188,7 +188,7 @@ namespace Certitude
             var urls = new Queue<(string Url, bool Delta)>(CertificateValidation.Urls(certificate.Handle, 2)
                 .Select(url => (url, false)).Concat(CertificateValidation.Urls(certificate.Handle, 6)
                     .Select(url => (url, true))));
-            var seen = new HashSet<(string, bool)>();
+            var seen = new HashSet<(string Url, bool Delta)>();
             if (urls.Count == 0)
                 report(new CrlHealthEntry { Configuration = configuration, Item = "Distribution points",
                     Status = "Not checked", Source = certificate.Subject,
@@ -307,18 +307,20 @@ namespace Certitude
             grid.ItemsSource = entries;
             var wrapped = new Style(typeof(TextBlock));
             wrapped.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.Wrap));
-            foreach (var column in new[] { ("CA", "Configuration"), ("Check", "Item"), ("Status", "Status") })
-                grid.Columns.Add(new DataGridTextColumn { Header = column.Item1, Binding = new Binding(column.Item2),
+            foreach (var column in new (string Header, string Path)[]
+                { ("CA", nameof(CrlHealthEntry.Configuration)), ("Check", nameof(CrlHealthEntry.Item)),
+                    ("Status", nameof(CrlHealthEntry.Status)) })
+                grid.Columns.Add(new DataGridTextColumn { Header = column.Header, Binding = new Binding(column.Path),
                     ElementStyle = wrapped, Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-                    MinWidth = column.Item2 == "Status" ? 160 : 115 });
+                    MinWidth = column.Path == nameof(CrlHealthEntry.Status) ? 160 : 115 });
             var expires = new DataGridTextColumn { Header = "Expires / Next Update (UTC)",
-                Binding = TimeDisplay.Binding("Expires"), SortMemberPath = "Expires", Width = 190,
-                ElementStyle = wrapped,
+                Binding = TimeDisplay.Binding(nameof(CrlHealthEntry.Expires)),
+                SortMemberPath = nameof(CrlHealthEntry.Expires), Width = 190, ElementStyle = wrapped,
                 HeaderStyle = (Style)Application.Current.FindResource("DetailsColumnHeaderStyle") };
             TimeDisplay.Label(expires, DataGridColumn.HeaderProperty, "Expires / Next Update (UTC)");
             grid.Columns.Add(expires);
             grid.Columns.Add(new DataGridTextColumn
-                { Header = "Source", Binding = new Binding("Source"), Width = 240 });
+                { Header = "Source", Binding = new Binding(nameof(CrlHealthEntry.Source)), Width = 240 });
             string SelectionText() => grid.SelectedItem is CrlHealthEntry item ?
                 item.Configuration + " · " + item.Item + " · " + item.Status + "\r\nSource: " + item.Source +
                     "\r\n\r\n" + item.Details : "Select a check for details.";

@@ -328,11 +328,11 @@ namespace Certitude
             var page = new CertificatePage();
             if (query.UsesIndexedFields)
             {
-                // Merge indexed field pages while retaining global newest-first order and distinct request IDs.
+                // Merge distinct request IDs from all indexed fields in the requested sort direction.
                 var records = new Dictionary<int, CertificateRow>();
                 foreach (var branch in ExactFieldQueries(query))
                 {
-                    var result = ReadPage(branch, before, token, fields, ascending, false);
+                    var result = ReadPage(branch, before, token, fields, ascending, countMatches: false);
                     page.HasMore |= result.HasMore;
                     foreach (var row in result.Rows)
                     {
@@ -349,21 +349,21 @@ namespace Certitude
                 query.Field is "CommonName" or "SerialNumber") || query.PrefixUpper != null)
             {
                 // Let the CA use the selective field index instead of forcing a scan in RequestID order.
-                var newest = new SortedSet<CertificateRow>(Comparer<CertificateRow>.Create(
+                var candidates = new SortedSet<CertificateRow>(Comparer<CertificateRow>.Create(
                     (left, right) => ascending ? CompareNewest(left, right) : CompareNewest(right, left)));
-                foreach (var row in ReadRows(query, before, token, false, fields, ascending))
+                foreach (var row in ReadRows(query, before, token, ordered: false, fields, ascending))
                 {
                     if (countMatches) query.Progress?.Found();
-                    newest.Add(row);
-                    if (newest.Count > query.PageSize + 1) newest.Remove(newest.Min);
+                    candidates.Add(row);
+                    if (candidates.Count > query.PageSize + 1) candidates.Remove(candidates.Min);
                 }
-                // Use the extra matching row to determine whether another page is available.
-                page.Rows.AddRange(newest.Reverse().Take(query.PageSize));
-                page.HasMore = newest.Count > query.PageSize;
+                // The least desirable row sorts first for eviction. Reverse the retained rows for display.
+                page.Rows.AddRange(candidates.Reverse().Take(query.PageSize));
+                page.HasMore = candidates.Count > query.PageSize;
                 return page;
             }
             // Stop the ordered stream after collecting one page and detecting overflow.
-            foreach (var row in ReadRows(query, before, token, true, fields, ascending))
+            foreach (var row in ReadRows(query, before, token, ordered: true, fields, ascending))
             {
                 if (countMatches) query.Progress?.Found();
                 if (page.Rows.Count == query.PageSize)
@@ -404,7 +404,7 @@ namespace Certitude
             // Page selective indexes without forcing them to scan the CA in request-ID order.
             while (true)
             {
-                var page = ReadPage(query, before, token, fields, ascending, false);
+                var page = ReadPage(query, before, token, fields, ascending, countMatches: false);
                 foreach (var row in page.Rows) yield return row;
                 if (!page.HasMore) yield break;
                 before = page.Rows.Last().RequestId;
@@ -471,7 +471,7 @@ namespace Certitude
                 {
                     var seen = new HashSet<int>();
                     foreach (var branch in branches)
-                        foreach (var row in ReadRows(branch, before, token, false, fields, ascending))
+                        foreach (var row in ReadRows(branch, before, token, ordered: false, fields, ascending))
                             if (seen.Add(row.RequestId)) yield return row;
                     yield break;
                 }
@@ -591,13 +591,13 @@ namespace Certitude
             token.ThrowIfCancellationRequested();
             if (IsAllAuthorities || query.Value.Length > 0 ||
                 query.ExpiresFrom.HasValue || query.ExpiresBefore.HasValue)
-                return ReadRows(query, null, token, false);
+                return ReadRows(query, null, token, ordered: false);
             if (query.Disposition.HasValue &&
                 !HasRows("Request.Disposition", query.Disposition.Value, token, query.Progress))
                 return Enumerable.Empty<CertificateRow>();
 
             // Broad snapshots can collect primary-key ranges concurrently because the final sort defines order.
-            return ReadScanRows(query, null, token, null, Columns, true, false);
+            return ReadScanRows(query, null, token, null, Columns, resolveTemplates: true, ordered: false);
         }
 
         private IEnumerable<CertificateRow> ReadScanRows(QuerySpec query, int? before,
@@ -616,7 +616,7 @@ namespace Certitude
                 var first = 0;
                 var matched = 0;
                 foreach (var row in ReadRowsCore(query, before, token, true, names, null,
-                    resultColumns, resolveTemplates, 1, budget, id =>
+                    resultColumns, resolveTemplates, minimumId: 1, maximumRows: budget, scanned: id =>
                 {
                     if (scanned == 0) first = id;
                     scanned++;
@@ -628,9 +628,9 @@ namespace Certitude
                 }
                 if (scanned < budget || cursor <= 1) yield break;
 
-                // Keep page scans near their cursor; unordered snapshots can drain larger ranges concurrently.
-                const int readers = 4;
-                var width = ordered ? Math.Min(262144, Math.Max(16384, (first - (long)cursor + 1) *
+                // Estimate IDs per reader from the observed hit rate for a page, or split all remaining IDs evenly.
+                const int readers = 4, minWidth = 16_384, maxWidth = 262_144;
+                var width = ordered ? Math.Min(maxWidth, Math.Max(minWidth, (first - (long)cursor + 1) *
                     Math.Max(1, query.PageSize + 1 - matched) / Math.Max(1, matched) / readers)) :
                     (cursor - 1L + readers - 1) / readers;
                 while (cursor > 1)
@@ -732,10 +732,11 @@ namespace Certitude
             var searchSans = query.Value.Length > 0 && query.Fields.Contains("SubjectAlternativeName");
             var activity = query.Progress?.For(Configuration);
 
-            // Fetch the overflow row with the page so detecting more results does not read another whole batch.
+            // For server-side filters, fetch the overflow row with pages that fit in one batch.
+            const int batchSize = 1000;
             foreach (var record in CaDatabase.Read(Configuration, resultColumns, restrictions, token, maximumRows,
                 nativeExtensions: searchSans,
-                batchSize: query.UsesClientSearch ? 1000 : Math.Min(1000, query.PageSize) + 1,
+                batchSize: query.UsesClientSearch ? batchSize : Math.Min(batchSize, query.PageSize) + 1,
                 progress: query.Progress))
             {
                 var row = new CertificateRow { Configuration = Configuration };
@@ -1043,7 +1044,8 @@ namespace Certitude
             long count = 0;
             try
             {
-                using (var writer = new StreamWriter(temporary, false, new UTF8Encoding(true), 65536))
+                using (var writer = new StreamWriter(temporary, append: false,
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: true), bufferSize: 64 * 1024))
                 {
                     // Write the appropriate headers for GUI defaults or explicitly selected fields.
                     writer.WriteLine(fields == null ? (IsAllAuthorities ? "Certificate authority," : "") +
@@ -1164,7 +1166,8 @@ namespace Certitude
             {
                 try
                 {
-                    // Adjust equal-ID boundaries using the CA name to avoid skipping records.
+                    // Later CAs can still have rows with the cursor ID. Widen their exclusive bound by one.
+                    // At the highest ID a descending query must start without an upper bound.
                     var bound = before?.RequestId;
                     if (before != null && StringComparer.OrdinalIgnoreCase.Compare(
                         source.Configuration, before.Configuration) > 0)
@@ -1183,7 +1186,7 @@ namespace Certitude
                     // Remember unreachable CAs so subsequent queries can use the remaining servers.
                     token.ThrowIfCancellationRequested();
                     unavailable.TryAdd(source.Configuration, CaAdministration.Error(error));
-                    query.Progress?.For(source.Configuration).Complete(true);
+                    query.Progress?.For(source.Configuration).Complete(failed: true);
                     return null;
                 }
             }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default)))
@@ -1236,7 +1239,7 @@ namespace Certitude
                     if (!readAny)
                     {
                         unavailable.TryAdd(source.Configuration, CaAdministration.Error(error));
-                        query.Progress?.For(source.Configuration).Complete(true);
+                        query.Progress?.For(source.Configuration).Complete(failed: true);
                         return;
                     }
                     // A failure after rows were emitted must not turn an incomplete export into a success.

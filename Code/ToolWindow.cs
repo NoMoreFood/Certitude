@@ -208,10 +208,11 @@ namespace Certitude
         private void Queue(string text)
         {
             // Bound queued worker output while synchronizing access with the UI thread.
+            const int maxPendingChars = 64_000;
             lock (outputLock)
             {
                 pending.AppendLine(text);
-                if (pending.Length > 64000) pending.Remove(0, pending.Length - 64000);
+                if (pending.Length > maxPendingChars) pending.Remove(0, pending.Length - maxPendingChars);
             }
         }
 
@@ -221,9 +222,10 @@ namespace Certitude
             string text;
             lock (outputLock) { text = pending.ToString(); pending.Clear(); }
             if (text.Length == 0) return;
-            if (output.Text.Length + text.Length > 200000)
+            const int maxPreviewChars = 200_000, retainedChars = 120_000;
+            if (output.Text.Length + text.Length > maxPreviewChars)
                 output.Text = "Earlier Output Omitted From Preview.\r\n" +
-                    output.Text.Substring(Math.Max(0, output.Text.Length - 120000));
+                    output.Text.Substring(Math.Max(0, output.Text.Length - retainedChars));
             output.AppendText(text);
             output.ScrollToEnd();
         }

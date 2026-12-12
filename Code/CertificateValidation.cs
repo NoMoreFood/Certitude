@@ -261,15 +261,17 @@ namespace Certitude
             try
             {
                 // Translate the provider outcome into revoked, not revoked, or unknown status.
-                var success = CertVerifyRevocation(0x10001, 1, 1, new[] { certificate }, offline ? 6 : 4,
-                    ref options, ref status);
+                const int cacheOnly = 2, cumulativeTimeout = 4;
+                var success = CertVerifyRevocation(0x10001, 1, 1, new[] { certificate },
+                    offline ? cumulativeTimeout | cacheOnly : cumulativeTimeout, ref options, ref status);
+                const uint revoked = 0x80092010, revocationOffline = 0x80092013;
                 var result = new RevocationCheck { Code = status.Error, Reason = status.Reason };
                 if (!success && result.Code == 0) result.Code = unchecked((uint)Marshal.GetLastWin32Error());
                 result.State = success ? "Not revoked" :
-                    result.Code == 0x80092010 ? "Revoked" : "Unknown / unavailable";
-                if (!success) result.Errors = result.Code == 0x80092010 ? X509ChainStatusFlags.Revoked :
+                    result.Code == revoked ? "Revoked" : "Unknown / unavailable";
+                if (!success) result.Errors = result.Code == revoked ? X509ChainStatusFlags.Revoked :
                     X509ChainStatusFlags.RevocationStatusUnknown;
-                if (result.Code == 0x80092013) result.Errors |= X509ChainStatusFlags.OfflineRevocation;
+                if (result.Code == revocationOffline) result.Errors |= X509ChainStatusFlags.OfflineRevocation;
 
                 // Copy returned base and delta CRLs before releasing their native contexts.
                 var info = Read<RevocationCrlInfo>(crlInfo.Pointer);
@@ -514,8 +516,9 @@ namespace Certitude
                 {
                     // Decode standalone CRLs and PKCS #7 stores without installing or caching their contents.
                     var blob = new Blob { Size = bytes.Length, Data = pinned.AddrOfPinnedObject() };
-                    if (!CryptQueryObject(2, ref blob, (1 << 3) | (1 << 8), 14, 0, IntPtr.Zero, IntPtr.Zero,
-                        IntPtr.Zero, out store, IntPtr.Zero, IntPtr.Zero))
+                    const int crl = 1 << 3, signedPkcs7 = 1 << 8, allFormats = 14;
+                    if (!CryptQueryObject(2, ref blob, crl | signedPkcs7, allFormats, 0, IntPtr.Zero,
+                        IntPtr.Zero, IntPtr.Zero, out store, IntPtr.Zero, IntPtr.Zero))
                     {
                         var error = NativeError();
                         store?.Dispose();
@@ -527,8 +530,10 @@ namespace Certitude
             else
             {
                 var options = new RetrievalOptions { Size = Marshal.SizeOf<RetrievalOptions>(), MaximumBytes = limit };
-                if (!CryptRetrieveObjectByUrl(url, new IntPtr(2), offline ? 3u : 13u, timeoutSeconds * 1000,
-                    out store, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, ref options))
+                const uint multiple = 1, cacheOnly = 2, wireOnly = 4, noCacheWrite = 8;
+                if (!CryptRetrieveObjectByUrl(url, new IntPtr(2),
+                    offline ? multiple | cacheOnly : multiple | wireOnly | noCacheWrite,
+                    timeoutSeconds * 1000, out store, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, ref options))
                 {
                     var error = NativeError();
                     store?.Dispose();

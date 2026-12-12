@@ -150,7 +150,8 @@ namespace Certitude
             var size = new FileInfo(plan.Database).Length;
             var needs = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
             var outputDrive = Path.GetPathRoot(plan.Destination);
-            needs[outputDrive] = 256L * 1024 * 1024;
+            const long reserveBytes = 256L * 1024 * 1024;
+            needs[outputDrive] = reserveBytes;
             if (plan.Operation != MaintenanceOperation.Integrity)
             {
                 using var key = Registry.LocalMachine.OpenSubKey(ConfigurationKey);
@@ -163,7 +164,7 @@ namespace Certitude
                 needs[outputDrive] += size;
                 var databaseDrive = Path.GetPathRoot(plan.Database);
                 needs.TryGetValue(databaseDrive, out var required);
-                needs[databaseDrive] = required + size + size / 5 + 256L * 1024 * 1024;
+                needs[databaseDrive] = required + size + size / 5 + reserveBytes;
             }
             // Reject the plan before maintenance if any required volume lacks sufficient free space.
             foreach (var drive in needs)

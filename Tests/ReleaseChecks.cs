@@ -75,9 +75,17 @@ namespace Certitude
             Assert(pair[0].SequenceEqual(forward) && pair[1].SequenceEqual(reverse), "Pair directions changed.");
             pair = PublishedDirectory.DecodePair(PublishedDirectory.EncodePair(null, reverse));
             Assert(pair[0] == null && pair[1].SequenceEqual(reverse), "A reverse-only certificate pair was lost.");
-            foreach (var malformed in new byte[][] { [0x30, 0], [0x30, 2, 0xa0, 0], [0x30, 0x81, 3, 0xa0, 1, 1],
-                [0x30, 5, 0xa0, 0x82, 0, 1, 1], [0x30, 3, 0xa0, 2, 1], [0x30, 3, 0xa0, 1, 1, 0],
-                [0x30, 6, 0xa1, 1, 1, 0xa0, 1, 1], [0x30, 6, 0xa0, 1, 1, 0xa0, 1, 1] })
+            foreach (var malformed in new byte[][]
+            {
+                [0x30, 0],                         // Empty pair
+                [0x30, 2, 0xa0, 0],                // Empty forward member
+                [0x30, 0x81, 3, 0xa0, 1, 1],       // Long form for a short length
+                [0x30, 5, 0xa0, 0x82, 0, 1, 1],    // Leading zero in the member length
+                [0x30, 3, 0xa0, 2, 1],             // Truncated member
+                [0x30, 3, 0xa0, 1, 1, 0],          // Trailing byte
+                [0x30, 6, 0xa1, 1, 1, 0xa0, 1, 1], // Reverse member before forward
+                [0x30, 6, 0xa0, 1, 1, 0xa0, 1, 1]  // Duplicate forward member
+            })
                 Reject<ArgumentException>(() => PublishedDirectory.DecodePair(malformed),
                     "A malformed pair was accepted.");
 
@@ -160,13 +168,14 @@ namespace Certitude
                 Configuration = targets[0], RequestId = id, Disposition = 20,
                 CommonName = id == 1 ? "=SUM(1,2)" : "service\"" + id + ",example", Requester = "test"
             }).ToArray();
-            var source = new FixtureStore(targets[0], rows) { FailAfter = 500 };
+            const int partialRead = 500, noFailure = -1;
+            var source = new FixtureStore(targets[0], rows) { FailAfter = partialRead };
             var query = new QuerySpec { PageSize = 17 };
             var columns = new[] { "RequestID", "CommonName" };
             Reject<IOException>(() => source.Export(query, path, CancellationToken.None, null, columns),
                 "A failed CA scan was published as a successful export.");
             Assert(File.ReadAllBytes(path).SequenceEqual(original), "A failed export replaced the destination.");
-            source.FailAfter = -1;
+            source.FailAfter = noFailure;
             using (var cancellation = new CancellationTokenSource())
             {
                 source.AfterRow = count => { if (count == 600) cancellation.Cancel(); };
@@ -187,7 +196,7 @@ namespace Certitude
                 "Export cleanup or overwrite protection failed.");
 
             // A producer that fails after emitting rows must abort the merged result and unblock its peers.
-            source.FailAfter = 500;
+            source.FailAfter = partialRead;
             var merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });
             Reject<InvalidOperationException>(() => merged.Export(query, path, CancellationToken.None, null, columns),
                 "A partial multi-CA export was accepted as complete.");
@@ -198,11 +207,11 @@ namespace Certitude
                 merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });
                 Reject<InvalidOperationException>(() => merged.ReadRows(query, null, CancellationToken.None, ordered)
                     .ToArray(), "A failed producer was not surfaced by the merged query.");
-                source.FailAfter = -1;
+                source.FailAfter = noFailure;
                 merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });
                 Assert(merged.ReadRows(query, null, CancellationToken.None, ordered).Take(1).Count() == 1,
                     "Ending a merged query early did not release its producers.");
-                source.FailAfter = 500;
+                source.FailAfter = partialRead;
             }
 
             // Paging across equal IDs on different authorities must visit every record exactly once in both orders.
@@ -245,12 +254,13 @@ namespace Certitude
                 "Workspace validation damaged the saved settings.");
 
             // Measure the real streaming writer on a large synthetic inventory without a native CA dependency.
-            source = new FixtureStore(targets[0], Enumerable.Range(1, 100000)
+            const int rowCount = 100_000;
+            source = new FixtureStore(targets[0], Enumerable.Range(1, rowCount)
                 .Select(id => new CertificateRow { RequestId = id, Disposition = 20, CommonName = "server-" + id })
                 .ToArray());
             var watch = Stopwatch.StartNew();
             Assert(source.Export(query, Path.Combine(output, "large.csv"), CancellationToken.None, null, columns) ==
-                100000, "The large export lost rows.");
+                rowCount, "The large export lost rows.");
             Console.WriteLine($"100,000-row CSV export: {watch.Elapsed.TotalMilliseconds:N0} ms.");
             Console.WriteLine("Encoded artifacts, PEM bundles, atomic output, CSV, cancellation, " +
                 "multi-CA paging and workspace checks passed.");
@@ -258,7 +268,6 @@ namespace Certitude
 
         private static void CheckReleaseViews(MainWindow window, string output)
         {
-            // Render all locally constructible workspaces without showing a window or contacting external services.
             var manager = new CertificateToolsWindow(names: OidNames.Windows);
 
             // A cancelled export preserves the destination and an accepted export honors the selected format.
@@ -323,6 +332,8 @@ namespace Certitude
                 }
             }
             window.ClosePage(manager, null);
+
+            // Fail CSR validation with an empty subject and check that the previous certificate is cleared.
             ((TabControl)Field(manager, "tabs")).SelectedIndex = 2;
             SetField(manager, "enrollmentResult", new EnrollmentResult { Certificate = fixtures["ca"] });
             ((TextBox)Field(manager, "subject")).Clear();
@@ -334,7 +345,9 @@ namespace Certitude
             ((TextBox)Field(manager, "enrollmentOutput")).Clear();
             ((TextBlock)Field(manager, "status")).Text = "Ready.";
             ((TabControl)Field(manager, "tabs")).SelectedIndex = 0;
-            var picker = new FilePicker(true) { FileName = "certificate.cer" };
+
+            // Supply a save format and destination without triggering the initial folder scan.
+            var picker = new FilePicker(save: true) { FileName = "certificate.cer" };
             SetField(picker, "patterns", new[] { "*.cer" });
             var formats = (ComboBox)Field(picker, "formats");
             formats.ItemsSource = new[] { "Certificate" };
@@ -362,6 +375,8 @@ namespace Certitude
             window.ClosePage(picker, null);
             ((TextBlock)Field(picker, "status")).Text = "";
             ((TextBox)Field(picker, "names")).Text = "certificate.cer";
+
+            // Render the local workspaces without showing a window or contacting external services.
             var published = new PublishedPage();
             var policies = new OidManagerPage();
             var pages = new (string Name, WorkspacePage Page)[]

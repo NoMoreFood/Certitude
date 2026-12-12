@@ -114,16 +114,17 @@ namespace Certitude
                     }
 
                     // Repackage this identity under a new password and sign with its restored private key.
+                    const string newPassword = "new password";
                     var protect = Save(CertificateExportFormat.Pfx, copy);
                     WaitFor(() => window.ActivePage.Title == "Protect The Exported PFX");
                     foreach (var box in Children(window.ActivePage).OfType<PasswordBox>())
-                        box.Password = "new password";
+                        box.Password = newPassword;
                     Click(window.ActivePage, "_Continue");
                     Complete(protect);
                     var repackaged = new X509Certificate2Collection();
                     try
                     {
-                        repackaged.Import(copy, "new password", X509KeyStorageFlags.EphemeralKeySet);
+                        repackaged.Import(copy, newPassword, X509KeyStorageFlags.EphemeralKeySet);
                         Assert(repackaged.Count == 1 && repackaged[0].HasPrivateKey &&
                             repackaged[0].RawData.SequenceEqual(certificate.RawData),
                             "The exported PFX contains the wrong identity.");
@@ -136,10 +137,10 @@ namespace Certitude
                 Complete(Save(CertificateExportFormat.Pkcs8Pem, input));
                 Assert(File.ReadAllBytes(input).SequenceEqual(original), "An export overwrote its source PFX.");
                 File.WriteAllText(destination, "existing");
-                Complete(Save(CertificateExportFormat.Pkcs8Pem, destination, false));
+                Complete(Save(CertificateExportFormat.Pkcs8Pem, destination, accept: false));
                 Assert(File.ReadAllText(destination) == "existing", "Cancelling key export replaced its destination.");
 
-                // Replacing a readable file must publish the key with the same private ACL as a new export.
+                // A locked destination must keep both its contents and its original access rules.
                 var acl = File.GetAccessControl(destination);
                 acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null),
                     FileSystemRights.Read, AccessControlType.Allow));
@@ -151,10 +152,13 @@ namespace Certitude
                 Assert(File.ReadAllText(destination) == "existing" && File.GetAccessControl(destination)
                     .GetSecurityDescriptorSddlForm(AccessControlSections.Access) == existingAcl,
                     "A failed private-key export changed the destination or its permissions.");
+
+                // After replacement, the key must have a protected ACL with only the current user listed.
                 Complete(Save(CertificateExportFormat.Pkcs8Pem, destination));
                 using var identity = WindowsIdentity.GetCurrent();
                 acl = File.GetAccessControl(destination);
-                var rules = acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
+                var rules = acl.GetAccessRules(includeExplicit: true, includeInherited: true,
+                    typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
                 Assert(acl.AreAccessRulesProtected && rules.Single().IdentityReference.Equals(identity.User),
                     "Private-key replacement retained other readers.");
 

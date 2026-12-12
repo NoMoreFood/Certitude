@@ -210,11 +210,12 @@ namespace Certitude
         private static async Task<string> ReadOutput(StreamReader reader)
         {
             // Continue draining the process stream while bounding the text retained for display.
+            const int maxChars = 64 * 1024;
             var text = new StringBuilder();
             var buffer = new char[4096];
             int count;
             while ((count = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
-                if (text.Length < 65536) text.Append(buffer, 0, Math.Min(count, 65536 - text.Length));
+                if (text.Length < maxChars) text.Append(buffer, 0, Math.Min(count, maxChars - text.Length));
             return text.ToString();
         }
     }

@@ -83,8 +83,8 @@ namespace Certitude
                     "Unexpected maintenance reservation result: " + child.ExitCode);
             }
 
-            using (CaMaintenance.BeginOfflineMaintenance(mutexName)) Probe(true);
-            Probe(false);
+            using (CaMaintenance.BeginOfflineMaintenance(mutexName)) Probe(busy: true);
+            Probe(busy: false);
         }
 
         private static void CheckAuthorityActions()
@@ -168,19 +168,23 @@ namespace Certitude
         private static void CheckRenewedCrlKeys()
         {
             // Certificate 1 has no readable version, certificate 2 is unreadable, and certificate 4 reuses key 3.
+            const int certificateCount = 11, certificate = 12, certificateVersion = 39;
+            const int baseCrl = 17, deltaCrl = 18, baseStatus = 30, deltaStatus = 31;
             var reads = new List<(int Property, int Index)>();
             var admin = new TestAdmin { ReadProperty = (property, index) =>
             {
                 reads.Add((property, index));
                 return property switch
                 {
-                    11 => 5,
-                    12 when index == 2 => throw new InvalidOperationException("Certificate unavailable"),
-                    12 => Convert.ToBase64String(fixtures["ca"]),
-                    39 when index == 1 => throw new InvalidOperationException("Version unavailable"),
-                    39 => ((index == 4 ? 3 : index) << 16) | index,
-                    30 => 5, 31 => 6,
-                    17 => Convert.ToBase64String(fixtures["base"]), 18 => Convert.ToBase64String(fixtures["delta"]),
+                    certificateCount => 5,
+                    certificate when index == 2 => throw new InvalidOperationException("Certificate unavailable"),
+                    certificate => Convert.ToBase64String(fixtures["ca"]),
+                    certificateVersion when index == 1 =>
+                        throw new InvalidOperationException("Version unavailable"),
+                    certificateVersion => ((index == 4 ? 3 : index) << 16) | index,
+                    baseStatus => 5, deltaStatus => 6,
+                    baseCrl => Convert.ToBase64String(fixtures["base"]),
+                    deltaCrl => Convert.ToBase64String(fixtures["delta"]),
                     _ => 0
                 };
             } };
@@ -194,13 +198,14 @@ namespace Certitude
             reads.Clear();
             var statistics = new CaServerStatistics();
             statistics.ReadAuthorityProperties(targets[0], admin, CancellationToken.None);
-            var versions = reads.Where(read => read.Property == 39).Select(read => read.Index);
-            Assert(reads.Count(read => read.Property == 11) == 1 && versions.SequenceEqual(Enumerable.Range(0, 5)),
+            var versions = reads.Where(read => read.Property == certificateVersion).Select(read => read.Index);
+            Assert(reads.Count(read => read.Property == certificateCount) == 1 &&
+                versions.SequenceEqual(Enumerable.Range(0, 5)),
                 "Statistics must read the signing count once and each certificate version once.");
             Assert(statistics.Authority.Single(row => row.Name == "CRL Publication").Value == status &&
                 statistics.Authority.Count(row => row.Report != null) == expected.Length * 2,
                 "Statistics lost publication status or CRL metadata after an unavailable renewal.");
-            foreach (var property in new[] { 17, 18, 30, 31 })
+            foreach (var property in new[] { baseCrl, deltaCrl, baseStatus, deltaStatus })
                 Assert(reads.Where(read => read.Property == property).Select(read => read.Index).OrderBy(key => key)
                     .SequenceEqual(expected), "A CRL property was skipped or queried twice for a reused key.");
 
@@ -332,8 +337,8 @@ namespace Certitude
             // Isolate all persistence and UI checks from the user's workspace and from CA discovery.
             var output = Path.Combine(repository, "Build", "Temp", "CrlWorkflowChecks");
             var path = Path.Combine(output, "workspace-" + Guid.NewGuid().ToString("N") + ".xml");
-            typeof(BrowserWorkspace).GetField("DefaultPath", BindingFlags.Static | BindingFlags.NonPublic)
-                .SetValue(null, path);
+            typeof(BrowserWorkspace).GetField(nameof(BrowserWorkspace.DefaultPath),
+                BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, path);
             var settings = BrowserWorkspace.Load(path);
             Assert(settings.PromptForCrlPublication, "The publication reminder must default to enabled.");
             settings.PromptForCrlPublication = false;
@@ -448,9 +453,12 @@ namespace Certitude
                 drawing.DrawRectangle(window.Background, null, new Rect(size));
             bitmap.Render(background);
             bitmap.Render(root);
-            var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
-            bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
-            Assert(pixels.Where((value, index) => index % 4 != 3).Distinct().Count() > 20,
+
+            // Count distinct color values without the alpha byte of each Pbgra32 pixel.
+            const int bytesPerPixel = 4;
+            var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * bytesPerPixel];
+            bitmap.CopyPixels(pixels, bitmap.PixelWidth * bytesPerPixel, 0);
+            Assert(pixels.Where((value, index) => index % bytesPerPixel != bytesPerPixel - 1).Distinct().Count() > 20,
                 "The workspace preview is blank.");
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(bitmap));

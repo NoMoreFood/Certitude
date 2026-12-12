@@ -37,8 +37,13 @@ namespace Certitude
         public long Expired { get; private set; }
         public long Future { get; private set; }
         public long MissingValidity { get; private set; }
+
+        // Expiry counts use disjoint intervals ending at 7, 30, 60 and 90 days, then all later dates.
         public long[] Expiry { get; } = new long[5];
+
+        // Recent submissions count toward every applicable window of 1, 7 and 30 days.
         public long[] Recent { get; } = new long[3];
+
         public int? FirstId { get; private set; }
         public int? LastId { get; private set; }
         public DateTime? FirstSubmission { get; private set; }
@@ -83,10 +88,11 @@ namespace Certitude
             var result = new CaStatistics { AsOf = now };
             var templates = new Dictionary<string, StatisticsGroup>(StringComparer.OrdinalIgnoreCase);
             var requesters = new Dictionary<string, StatisticsGroup>(StringComparer.OrdinalIgnoreCase);
-            var months = new Dictionary<string, StatisticsGroup>();
+            var utcMonths = new Dictionary<string, StatisticsGroup>();
             var localMonths = new Dictionary<string, StatisticsGroup>();
             var types = new Dictionary<string, StatisticsGroup>();
             var reasons = new Dictionary<string, StatisticsGroup>();
+            const int processing = 8, pending = 9, issued = 20, revoked = 21;
             var dueSoon = now.AddDays(30);
             foreach (var record in records)
             {
@@ -103,7 +109,7 @@ namespace Certitude
                 result.LastId = Math.Max(result.LastId ?? id, id);
 
                 // Classify issued certificates by current validity and upcoming expiration.
-                if (disposition == 20)
+                if (disposition == issued)
                 {
                     if (!notBefore.HasValue || !notAfter.HasValue) result.MissingValidity++;
                     if (notAfter <= now) result.Expired++;
@@ -118,17 +124,20 @@ namespace Certitude
                         result.Expiry[days <= 7 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4]++;
                     }
                 }
+
                 // Accumulate validity durations only for issued or revoked certificates with usable dates.
-                if (disposition is 20 or 21 && notBefore is DateTime start && notAfter is DateTime end && end >= start)
+                if (disposition is issued or revoked && notBefore is DateTime start &&
+                    notAfter is DateTime end && end >= start)
                 {
                     result.DatedCertificates++;
                     result.ValidityDays += (end - start).TotalDays;
                 }
+
                 // Group request activity by template, requester, format, and revocation reason.
                 Add(templates, names.Template(Convert.ToString(record.Values[1], CultureInfo.InvariantCulture)).Label);
                 Add(requesters, Convert.ToString(record.Values[2], CultureInfo.InvariantCulture));
                 Add(types, RequestTypeName(record.Number(9)));
-                if (disposition == 21) Add(reasons, ReasonName(record.Number(6)));
+                if (disposition == revoked) Add(reasons, ReasonName(record.Number(6)));
                 if (record.Date(7) is not DateTime submitted) result.MissingSubmission++;
                 else
                 {
@@ -144,15 +153,17 @@ namespace Certitude
                         if (age <= 7) result.Recent[1]++;
                         if (age <= 30) result.Recent[2]++;
                     }
-                    // Group submissions by month and retain the age of the pending backlog.
-                    if (disposition == 9 && (!result.OldestPending.HasValue || submitted < result.OldestPending))
+                    if (disposition == pending && (!result.OldestPending.HasValue || submitted < result.OldestPending))
                         result.OldestPending = submitted;
-                    Add(months, submitted.ToString("yyyy-MM", CultureInfo.InvariantCulture));
-                    Add(localMonths, TimeDisplay.Display(submitted, false).ToString("yyyy-MM",
+
+                    // A submission can fall in different months in UTC and local time.
+                    Add(utcMonths, submitted.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+                    Add(localMonths, TimeDisplay.Display(submitted, utc: false).ToString("yyyy-MM",
                         CultureInfo.InvariantCulture));
 
                     // Measure resolution time only for completed requests with consistent timestamps.
-                    if (disposition is not (8 or 9) && record.Date(8) is DateTime resolved && resolved >= submitted)
+                    if (disposition is not (processing or pending) &&
+                        record.Date(8) is DateTime resolved && resolved >= submitted)
                     {
                         var seconds = (resolved - submitted).TotalSeconds;
                         result.TimedResolutions++;
@@ -169,8 +180,8 @@ namespace Certitude
                     if (!groups.TryGetValue(name, out var group))
                         groups.Add(name, group = new StatisticsGroup { Name = name });
                     group.Count++;
-                    if (disposition == 21) group.Revoked++;
-                    if (disposition != 20) return;
+                    if (disposition == revoked) group.Revoked++;
+                    if (disposition != issued) return;
                     group.Issued++;
                     if (notAfter <= now) group.Expired++;
                     else if (notAfter <= dueSoon) group.DueSoon++;
@@ -183,8 +194,8 @@ namespace Certitude
             result.Templates = Ranked(templates, result.Total, 100);
             result.Requesters = Ranked(requesters, result.Total, 100);
             result.Types = Ranked(types, result.Total);
-            result.Reasons = Ranked(reasons, result.Count(21));
-            result.utcMonths = months.Values.OrderByDescending(group => group.Name).ToArray();
+            result.Reasons = Ranked(reasons, result.Count(revoked));
+            result.utcMonths = utcMonths.Values.OrderByDescending(group => group.Name).ToArray();
             result.localMonths = localMonths.Values.OrderByDescending(group => group.Name).ToArray();
             foreach (var month in result.utcMonths.Concat(result.localMonths))
                 month.Percent = result.Total == 0 ? 0 : 100.0 * month.Count / result.Total;

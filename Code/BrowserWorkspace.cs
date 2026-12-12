@@ -90,12 +90,12 @@ namespace Certitude
         public string Name { get; set => field = (value ?? "").Trim(); } = "";
         public bool Pinned { get; set; }
         public string Configuration { get; set; } = "";
-        public QuerySpec Filter { get; set; } = new QuerySpec { Match = SearchMatch.Contains };
+        public QuerySpec Filter { get; set; } = new() { Match = SearchMatch.Contains };
         public int? ExpiryDays { get; set; }
         public string SortField { get; set; } = nameof(CertificateRow.RequestId);
         public ListSortDirection SortDirection { get; set; } = ListSortDirection.Descending;
         public bool AutoAuthorityColumn { get; set; } = true;
-        public List<BrowserColumn> Columns { get; set; } = new List<BrowserColumn>();
+        public List<BrowserColumn> Columns { get; set; } = [];
 
         internal QuerySpec Query(DateTime utcNow)
         {
@@ -174,18 +174,19 @@ namespace Certitude
         public string NetworkProxy { get; set; } = NetworkAccess.SystemProxy;
         internal static readonly string[] ColumnKeys =
         {
-            "RequestId", "Configuration", "CommonName", "Status", "Requester", "Template",
-            "NotAfter", "NotBefore", "SerialNumber"
+            nameof(CertificateRow.RequestId), nameof(CertificateRow.Configuration), nameof(CertificateRow.CommonName),
+            nameof(CertificateRow.Status), nameof(CertificateRow.Requester), nameof(CertificateRow.Template),
+            nameof(CertificateRow.NotAfter), nameof(CertificateRow.NotBefore), nameof(CertificateRow.SerialNumber)
         };
         internal static readonly string DefaultPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Certitude", "workspace.xml");
         private const long MaximumFileSize = 4 * 1024 * 1024;
         private string revision;
         public int Version { get; set; } = 1;
-        public string[] SearchFields { get; set; } = new[] { "CommonName" };
-        public List<string> Authorities { get; set; } = new List<string>();
-        public BrowserView Current { get; set; } = new BrowserView();
-        public List<BrowserView> Views { get; set; } = new List<BrowserView>();
+        public string[] SearchFields { get; set; } = ["CommonName"];
+        public List<string> Authorities { get; set; } = [];
+        public BrowserView Current { get; set; } = new();
+        public List<BrowserView> Views { get; set; } = [];
 
         internal static BrowserWorkspace Load(string path)
         {
@@ -232,22 +233,26 @@ namespace Certitude
                 throw new InvalidDataException("The workspace has an invalid remembered authority list.");
             if (Current == null || Views == null || Views.Count > 200 || Views.Any(view => view == null))
                 throw new InvalidDataException("The workspace has an invalid saved view list.");
-            Current.Validate(false);
-            foreach (var view in Views) view.Validate(true);
+            Current.Validate(named: false);
+            foreach (var view in Views) view.Validate(named: true);
             if (Views.Select(view => view.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Views.Count)
                 throw new InvalidDataException("Saved view names must be unique.");
         }
 
         internal void Save(string path)
         {
-            // Serialize to a unique sibling file so failures preserve the previous workspace.
             Validate();
             var directory = Path.GetDirectoryName(Path.GetFullPath(path));
             Directory.CreateDirectory(directory);
-            // Serialize cooperating writers and reject settings changed since this instance loaded them.
-            using var writeLock = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+            // Hold the lock from the revision check through replacement so only one instance can save at a time.
+            using var writeLock = new FileStream(path + ".lock", FileMode.OpenOrCreate,
+                FileAccess.ReadWrite, FileShare.None);
             if (revision != Revision(path))
-                throw new IOException("Workspace settings changed in another instance. Restart Certitude to reload them before saving.");
+                throw new IOException("Workspace settings changed in another instance. " +
+                    "Restart Certitude to reload them before saving.");
+
+            // Serialize to a unique sibling file so failures preserve the previous workspace.
             var temporary = Path.Combine(directory, ".workspace-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
@@ -259,7 +264,8 @@ namespace Certitude
                     if (stream.Length > MaximumFileSize) throw new InvalidDataException("The workspace file is too large.");
                     stream.Flush(true);
                 }
-                // Flush and close the temporary file before atomically publishing the new settings.
+
+                // Hash the closed file and adopt its revision only after publication succeeds.
                 var updated = Revision(temporary);
                 if (File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
@@ -272,7 +278,7 @@ namespace Certitude
         {
             // Require explicit replacement for an existing name and retain an independent snapshot.
             var copy = view.Copy();
-            copy.Validate(true);
+            copy.Validate(named: true);
             var index = Views.FindIndex(value => value.Name.Equals(copy.Name, StringComparison.OrdinalIgnoreCase));
             if (index >= 0 && !replace) throw new ArgumentException("A view with that name already exists.");
             if (index < 0 && Views.Count >= 200) throw new InvalidOperationException("At most 200 views can be saved.");

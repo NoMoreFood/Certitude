@@ -64,6 +64,7 @@ namespace Certitude
             Assert(enrollment.IsEnabled, ((TextBox)Field(tester, "output")).Text);
             enrollment.IsExpanded = true;
             ((TextBox)Field(tester, "fingerprint")).Text = pin;
+            const string testPin = "test-only-PIN";
             var challenge = (PasswordBox)Field(tester, "challenge");
             var report = (TextBox)Field(tester, "output");
             void Review()
@@ -75,19 +76,19 @@ namespace Certitude
                 Assert(Children(window.ActivePage).OfType<TextBox>().Single().Text.Contains("Encryption certificate:"),
                     "The confirmation did not identify the encryption recipient.");
             }
-            challenge.Password = "test-only-PIN";
+            challenge.Password = testPin;
             Review();
             Assert(!tester.CanClose(), "Closing the parent during confirmation discarded a live transaction.");
             WaitFor(() => window.ActivePage == tester && Field(tester, "cancellation") == null);
-            challenge.Password = "test-only-PIN";
+            challenge.Password = testPin;
             Review();
             Click(window.ActivePage, "_Cancel");
             WaitFor(() => Field(tester, "cancellation") == null);
             Assert(Field(tester, "transaction") == null && challenge.Password == "" &&
-                !report.Text.Contains("test-only-PIN"), "Cancellation retained a secret.");
+                !report.Text.Contains(testPin), "Cancellation retained a secret.");
 
             // Confirm an actual enrollment through the UI and verify the public PEM in the resulting report.
-            challenge.Password = "test-only-PIN";
+            challenge.Password = testPin;
             Review();
             reply(() =>
             {
@@ -95,7 +96,7 @@ namespace Certitude
                 WaitFor(() => Field(tester, "cancellation") == null);
             });
             var pem = report.Text.IndexOf("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal);
-            Assert(pem >= 0 && !report.Text.Contains("test-only-PIN"), report.Text);
+            Assert(pem >= 0 && !report.Text.Contains(testPin), report.Text);
             var publicCert = (byte[])Field(tester, "issued");
             Assert(report.Text.Contains(Encoding.ASCII.GetString(CertificateUtilities.ExportPublic([publicCert], 1))),
                 "The exported report is missing the issued public certificate.");
@@ -160,7 +161,8 @@ namespace Certitude
                 var standard = true;
                 var legacyDigest = "SHA-512";
                 var single = false;
-                var disposition = "3";
+                const string success = "0", failure = "2", pending = "3";
+                var disposition = pending;
                 var wrongNonce = false;
                 var unexpectedEnvelope = false;
                 var wrongSigner = false;
@@ -214,21 +216,21 @@ namespace Certitude
                         using var socket = listener.AcceptTcpClient();
                         socket.ReceiveTimeout = socket.SendTimeout = 5000;
                         using var transport = socket.GetStream();
-                        using var tls = https == null ? null : new SslStream(transport, true);
+                        using var tls = https == null ? null : new SslStream(transport, leaveInnerStreamOpen: true);
                         if (tls != null) tls.AuthenticateAsServer(https, false, SslProtocols.Tls12, false);
                         Stream stream = tls ?? (Stream)transport;
                         var header = new StringBuilder();
-                        while (header.Length < 32000)
+                        while (header.Length < 32_000)
                         {
                             var next = stream.ReadByte();
                             if (next < 0) throw new EndOfStreamException();
                             header.Append((char)next);
-                            if (next == 10 && header.Length >= 4 && header[header.Length - 3] == 10) break;
+                            if (next == '\n' && header.Length >= 4 && header[header.Length - 3] == '\n') break;
                         }
                         headers = header.ToString().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
                         var length = headers.FirstOrDefault(line =>
                             line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
-                        using var reader = new BinaryReader(stream, Encoding.ASCII, true);
+                        using var reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
                         var body = reader.ReadBytes(length == null ? 0 : int.Parse(length.Split(':')[1]));
                         var reply = respond(body);
                         var status = reply.Mime == null ? "407 Proxy Authentication Required" : "200 OK";
@@ -327,18 +329,19 @@ namespace Certitude
                         X509IncludeOption.None : X509IncludeOption.EndCertOnly };
                     void Add(string number, byte[] value) => cmsSigner.SignedAttributes.Add(
                         new AsnEncodedData(new Oid(prefix + number), value));
-                    Add("2", new byte[] { 19, 1, 51 });
-                    Add("3", new byte[] { 19, 1, (byte)disposition[0] });
-                    if (disposition == "2") Add("4", new byte[] { 19, 1, 50 });
+                    const byte printableString = 19;
+                    Add("2", [printableString, 1, (byte)'3']);
+                    Add("3", [printableString, 1, (byte)disposition[0]]);
+                    if (disposition == failure) Add("4", [printableString, 1, (byte)'2']);
                     Add("7", Attr("7"));
                     var nonce = Attr("5");
                     if (wrongNonce) nonce[2] ^= 1;
                     Add("6", nonce);
-                    if (disposition != "0" && !unexpectedEnvelope)
+                    if (disposition != success && !unexpectedEnvelope)
                         return (EmptyCertRep(cmsSigner, signingCert, !single || wrongSigner),
                             "application/x-pki-message");
 
-                    // Encrypt only a successful reply, using the public key from the client's request.
+                    // A pending reply can deliberately include the same encrypted content as a successful reply.
                     var issue = new CertificateRequest(client.SubjectName, client.PublicKey, HashAlgorithmName.SHA256);
                     using var leaf = issue.Create(ca.SubjectName, X509SignatureGenerator.CreateForRSA(caKey,
                         RSASignaturePadding.Pkcs1), DateTimeOffset.Now.AddMinutes(-1), DateTimeOffset.Now.AddHours(1),
@@ -364,22 +367,22 @@ namespace Certitude
                         "An ordinary TLS leaf or unrelated CA became a trusted authority.");
                     string result = null;
                     wrongSigner = true;
-                    Serve(() => Reject<InvalidDataException>(() => test.Exchange(secret, false, default),
+                    Serve(() => Reject<InvalidDataException>(() => test.Exchange(secret, poll: false, default),
                         "An advertised certificate without the enrollment-agent purpose signed a reply."), Reply);
                     wrongSigner = false;
-                    Serve(() => result = test.Exchange(secret, false, default), Reply);
+                    Serve(() => result = test.Exchange(secret, poll: false, default), Reply);
                     Assert(test.CanPoll && result.StartsWith("Pending"), result);
                     unexpectedEnvelope = true;
-                    Serve(() => result = test.Exchange(null, true, default), Reply);
+                    Serve(() => result = test.Exchange(null, poll: true, default), Reply);
                     Assert(test.CanPoll && test.IssuedCertificate == null && result.Contains("ignored"),
                         "Extra signed content in a pending reply was treated as an issued certificate.");
                     unexpectedEnvelope = false;
-                    disposition = "0";
+                    disposition = success;
                     wrongNonce = true;
-                    Serve(() => Reject<InvalidDataException>(() => test.Exchange(null, true, default),
+                    Serve(() => Reject<InvalidDataException>(() => test.Exchange(null, poll: true, default),
                         "Accepted a CertRep with an unrelated nonce."), Reply);
                     wrongNonce = false;
-                    Serve(() => result = test.Exchange(null, true, default), Reply);
+                    Serve(() => result = test.Exchange(null, poll: true, default), Reply);
                     using var issued = new X509Certificate2(test.IssuedCertificate);
                     Assert(!test.CanPoll && result.StartsWith("Issued: CN=Test") &&
                         issued.Subject == "CN=Test", result);
@@ -388,21 +391,21 @@ namespace Certitude
                 standard = false;
                 target = new ScepTester(target.Endpoint.AbsoluteUri, "A & B");
                 Discover();
-                disposition = "2";
+                disposition = failure;
                 using (var test = new ScepEnrollment(target, "CN=Test", CertificateUtilities.Sha256(ca.RawData)))
                 {
                     wrongSigner = true;
-                    Serve(() => Reject<InvalidDataException>(() => test.Exchange(secret, false, default),
+                    Serve(() => Reject<InvalidDataException>(() => test.Exchange(secret, poll: false, default),
                         "An unadvertised signer was accepted."), Reply);
                     wrongSigner = false;
-                    Serve(() => Assert(test.Exchange(null, true, default).Contains("bad request") && !test.CanPoll,
-                        "Missing CA rejection."), Reply);
+                    Serve(() => Assert(test.Exchange(null, poll: true, default).Contains("bad request") &&
+                        !test.CanPoll, "Missing CA rejection."), Reply);
                 }
 
                 legacyDigest = "SHA-1";
                 Discover();
                 using (var test = new ScepEnrollment(target, "CN=Test", ca.Thumbprint))
-                    Serve(() => Assert(test.Exchange(secret, false, default).Contains("Rejected"),
+                    Serve(() => Assert(test.Exchange(secret, poll: false, default).Contains("Rejected"),
                         "Missing rejection."), Reply);
 
                 Console.WriteLine("Signed SCEP enrollment, CA pinning, polling and rejection passed.");
@@ -442,7 +445,7 @@ namespace Certitude
                 {
                     // Schannel requires a key container for its server credential on .NET Framework.
                     using var credential = new X509Certificate2(tlsCert.Export(X509ContentType.Pfx));
-                    using var ssl = new SslStream(stream, true);
+                    using var ssl = new SslStream(stream, leaveInnerStreamOpen: true);
                     try { ssl.AuthenticateAsServer(credential, false, SslProtocols.Tls12, false); }
                     catch (AuthenticationException) { }
                     catch (IOException) { }
@@ -500,12 +503,12 @@ namespace Certitude
                     target = new ScepTester($"https://127.0.0.1:{port}/mscep?tenant=one", "A & B");
                     single = false;
                     standard = true;
-                    disposition = "0";
+                    disposition = success;
                     var check = Task.Run(() => target.Discover(default));
                     ServeDiscovery(credential);
                     check.GetAwaiter().GetResult();
                     using var test = new ScepEnrollment(target, "CN=HTTPS", "");
-                    Serve(() => Assert(test.Exchange(secret, false, default).StartsWith("Issued: CN=HTTPS"),
+                    Serve(() => Assert(test.Exchange(secret, poll: false, default).StartsWith("Issued: CN=HTTPS"),
                         "HTTPS enrollment failed."), Reply, https: credential);
                 }
                 finally { ServicePointManager.ServerCertificateValidationCallback = certificateCheck; }
@@ -528,7 +531,8 @@ namespace Certitude
                     WaitFor(listener.Pending);
                     using var peer = listener.AcceptTcpClient();
                     using var stream = peer.GetStream();
-                    using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, true);
+                    using var reader = new StreamReader(stream, Encoding.ASCII,
+                        detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
                     while (!string.IsNullOrEmpty(reader.ReadLine())) { }
                     var partial = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n1");
                     stream.Write(partial, 0, partial.Length);

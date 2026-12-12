@@ -41,7 +41,7 @@ namespace Certitude
             internal readonly int Index = index, Type = type;
         }
         private static readonly ConcurrentDictionary<string, Dictionary<string, Column>> schemas =
-            new ConcurrentDictionary<string, Dictionary<string, Column>>(StringComparer.OrdinalIgnoreCase);
+            new(StringComparer.OrdinalIgnoreCase);
         private static readonly Guid AdministrationClass = new Guid("d99e6e73-fc88-11d0-b498-00a0c90312f3");
         private const string InvalidResponse = "The CA returned invalid database data.";
 
@@ -64,9 +64,12 @@ namespace Certitude
                 .GetEnumerator();
             var available = false;
             var fallback = false;
+            const int classNotRegistered = unchecked((int)0x80040154);
+            const int interfaceNotRegistered = unchecked((int)0x80040155);
+            const int noInterface = unchecked((int)0x80004002);
             try { available = rows.MoveNext(); }
-            catch (Exception error) when (error is COMException or InvalidCastException && error.HResult is
-                unchecked((int)0x80040154) or unchecked((int)0x80040155) or unchecked((int)0x80004002))
+            catch (Exception error) when (error is COMException or InvalidCastException &&
+                error.HResult is classNotRegistered or interfaceNotRegistered or noInterface)
             { fallback = true; }
             if (fallback)
             {
@@ -103,9 +106,13 @@ namespace Certitude
             var proxy = Marshal.GetComInterfaceForObject(scope.Value, typeof(ICertAdminD));
             try
             {
-                var status = CoSetProxyBlanket(proxy, 9, 0, IntPtr.Zero, 6, 3, IntPtr.Zero, 0);
-                if (status == unchecked((int)0x800706d3))
-                    status = CoSetProxyBlanket(proxy, 10, 0, IntPtr.Zero, 6, 3, IntPtr.Zero, 0);
+                const uint negotiate = 9, winnt = 10, packetPrivacy = 6, impersonate = 3;
+                const int unknownAuthService = unchecked((int)0x800706d3);
+                var status = CoSetProxyBlanket(proxy, negotiate, 0, IntPtr.Zero, packetPrivacy, impersonate,
+                    IntPtr.Zero, 0);
+                if (status == unknownAuthService)
+                    status = CoSetProxyBlanket(proxy, winnt, 0, IntPtr.Zero, packetPrivacy, impersonate,
+                        IntPtr.Zero, 0);
                 Marshal.ThrowExceptionForHR(status);
             }
             finally { Marshal.Release(proxy); }
@@ -122,16 +129,18 @@ namespace Certitude
             try
             {
                 // Encode restrictions using the database column's actual wire type.
+                const int propLong = 1, propDate = 2, propBinary = 3, propString = 4;
                 for (var index = 0; index < bounds.Length; index++)
                 {
                     var restriction = restrictions[index];
                     var column = Find(restriction.Field);
                     var bytes = column.Type switch
                     {
-                        1 => BitConverter.GetBytes(Convert.ToInt32(restriction.Value, CultureInfo.InvariantCulture)),
-                        2 => BitConverter.GetBytes(((DateTime)restriction.Value).ToFileTimeUtc()),
-                        3 => (byte[])restriction.Value,
-                        4 => Encoding.Unicode.GetBytes(Convert.ToString(restriction.Value,
+                        propLong => BitConverter.GetBytes(Convert.ToInt32(restriction.Value,
+                            CultureInfo.InvariantCulture)),
+                        propDate => BitConverter.GetBytes(((DateTime)restriction.Value).ToFileTimeUtc()),
+                        propBinary => (byte[])restriction.Value,
+                        propString => Encoding.Unicode.GetBytes(Convert.ToString(restriction.Value,
                             CultureInfo.InvariantCulture) + "\0"),
                         _ => throw new InvalidDataException(InvalidResponse)
                     };
@@ -141,6 +150,7 @@ namespace Certitude
                 }
 
                 // Bound each response and release its native buffer before yielding managed rows.
+                const int rowHeaderSize = 12, descriptorSize = 16;
                 var position = 1;
                 var read = 0;
                 while (read < maximum)
@@ -163,16 +173,16 @@ namespace Certitude
                     {
                         // Validate all extents before decoding data received from the CA.
                         token.ThrowIfCancellationRequested();
-                        if (offset > data.Length - 12) throw new InvalidDataException(InvalidResponse);
+                        if (offset > data.Length - rowHeaderSize) throw new InvalidDataException(InvalidResponse);
                         var count = BitConverter.ToInt32(data, offset + 4);
                         var length = BitConverter.ToInt32(data, offset + 8);
-                        var header = 12L + (long)count * 16;
+                        var header = rowHeaderSize + (long)count * descriptorSize;
                         if (count != selected.Length || length < header || length > data.Length - offset)
                             throw new InvalidDataException(InvalidResponse);
                         var values = new object[selected.Length];
                         for (var item = 0; item < count; item++)
                         {
-                            var descriptor = offset + 12 + item * 16;
+                            var descriptor = offset + rowHeaderSize + item * descriptorSize;
                             if (!ordinals.TryGetValue(BitConverter.ToInt32(data, descriptor + 4), out var ordinal))
                                 throw new InvalidDataException(InvalidResponse);
                             var valueOffset = BitConverter.ToInt32(data, descriptor + 8);
@@ -185,18 +195,18 @@ namespace Certitude
                             var start = offset + valueOffset;
                             switch (type)
                             {
-                                case 1 when valueLength == 4:
+                                case propLong when valueLength == sizeof(int):
                                     values[ordinal] = BitConverter.ToInt32(data, start);
                                     break;
-                                case 2 when valueLength == 8:
+                                case propDate when valueLength == sizeof(long):
                                     values[ordinal] = DateTime.FromFileTimeUtc(BitConverter.ToInt64(data, start));
                                     break;
-                                case 3:
+                                case propBinary:
                                     var binary = new byte[valueLength];
                                     Buffer.BlockCopy(data, start, binary, 0, valueLength);
                                     values[ordinal] = binary;
                                     break;
-                                case 4 when valueLength >= 2 && valueLength % 2 == 0 &&
+                                case propString when valueLength >= 2 && valueLength % 2 == 0 &&
                                     data[start + valueLength - 1] == 0 && data[start + valueLength - 2] == 0:
                                     values[ordinal] = Encoding.Unicode.GetString(data, start, valueLength - 2);
                                     break;
@@ -225,29 +235,30 @@ namespace Certitude
         {
             // Enumerate schema pages so additional server columns cannot truncate name lookup.
             var columns = new Dictionary<string, Column>(StringComparer.OrdinalIgnoreCase);
-            for (var first = 0; ; first += 128)
+            const int pageSize = 128, columnSize = 20;
+            for (var first = 0; ; first += pageSize)
             {
                 token.ThrowIfCancellationRequested();
                 int status, fetched;
                 CaBlob blob;
                 using (activity?.BeginCall("Preparing search"))
-                    status = connection.EnumViewColumn(authority, first, 128, out fetched, out blob);
-                var data = ReadBlob(status, blob, fetched, 128);
+                    status = connection.EnumViewColumn(authority, first, pageSize, out fetched, out blob);
+                var data = ReadBlob(status, blob, fetched, pageSize);
                 activity?.Response();
-                if (data.Length < fetched * 20) throw new InvalidDataException(InvalidResponse);
+                if (data.Length < fetched * columnSize) throw new InvalidDataException(InvalidResponse);
                 for (var index = 0; index < fetched; index++)
                 {
-                    var offset = index * 20;
-                    var name = BitConverter.ToInt32(data, offset + 12);
-                    if (name < fetched * 20 || name > data.Length - 2 || name % 2 != 0)
+                    var offset = index * columnSize;
+                    var nameOffset = BitConverter.ToInt32(data, offset + 12);
+                    if (nameOffset < fetched * columnSize || nameOffset > data.Length - 2 || nameOffset % 2 != 0)
                         throw new InvalidDataException(InvalidResponse);
-                    var end = name;
+                    var end = nameOffset;
                     while (end <= data.Length - 2 && (data[end] != 0 || data[end + 1] != 0)) end += 2;
                     if (end > data.Length - 2) throw new InvalidDataException(InvalidResponse);
-                    columns.Add(Encoding.Unicode.GetString(data, name, end - name),
+                    columns.Add(Encoding.Unicode.GetString(data, nameOffset, end - nameOffset),
                         new Column(BitConverter.ToInt32(data, offset + 4), BitConverter.ToInt32(data, offset) & 0xff));
                 }
-                if (fetched < 128) return columns;
+                if (fetched < pageSize) return columns;
             }
         }
 
