@@ -955,7 +955,7 @@ namespace Certitude
             // Place issued-response actions between the request form and enrollment output.
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             header.Children.Add(actions);
-            Dialogs.Button(actions, "Save issued _certificate…", async () =>
+            var saveIssued = Dialogs.Button(actions, "Save issued _certificate…", async () =>
             {
                 // Save an issued certificate only when the last enrollment returned one.
                 if (enrollmentResult?.Certificate == null) { status.Text = "No issued response is available."; return; }
@@ -967,12 +967,25 @@ namespace Certitude
             Dialogs.Button(actions, "_Accept response file…", async () => await AcceptResponse());
             Dialogs.Button(actions, "Save _log…", async () => await SaveText(enrollmentOutput.Text, "enrollment-log.txt"));
             enrollmentOutput = Dialogs.OutputBox(monospace: true);
+            saveIssued.Visibility = Visibility.Collapsed;
+            enrollmentOutput.TextChanged += (sender, e) => saveIssued.Visibility =
+                enrollmentResult?.Certificate == null ? Visibility.Collapsed : Visibility.Visible;
             Dialogs.CertificateMenu(enrollmentOutput, () => enrollmentResult?.Certificate,
                 ready: () => cancellation == null);
             Dialogs.ComparisonMenu(enrollmentOutput, () => ComparisonSource.File(requestPath.Text.Trim()),
                 () => !string.IsNullOrWhiteSpace(requestPath.Text), () => cancellation == null, "CSR ");
             Grid.SetRow(enrollmentOutput, 2);
             body.Children.Add(enrollmentOutput);
+
+            // An issued certificate belongs to one CA and request.
+            foreach (var input in new[] { configuration, requestId, requestPath, template })
+                input.TextChanged += (sender, e) =>
+                {
+                    if (enrollmentResult == null) return;
+                    enrollmentResult = null;
+                    enrollmentOutput.Clear();
+                    status.Text = "Request changed. Submit or retrieve the request again.";
+                };
         }
 
         private CsrOptions Options() => new CsrOptions
@@ -1022,8 +1035,9 @@ namespace Certitude
             // Clear stale enrollment output and publish the complete CA response.
             enrollmentResult = null;
             enrollmentOutput.Clear();
-            enrollmentResult = await Task.Run(() => Enrollment.Request(config, bytes, id, templateName), token);
-            requestId.Text = enrollmentResult.RequestId.ToString();
+            var response = await Task.Run(() => Enrollment.Request(config, bytes, id, templateName), token);
+            requestId.Text = response.RequestId.ToString();
+            enrollmentResult = response;
             enrollmentOutput.Text = enrollmentResult.Report;
             record(enrollmentResult.Report);
             status.Text = "Request " + enrollmentResult.RequestId + ": " +

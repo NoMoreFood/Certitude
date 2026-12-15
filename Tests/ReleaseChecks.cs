@@ -407,8 +407,21 @@ namespace Certitude
             }
             window.ClosePage(manager, null);
 
-            // Fail CSR validation with an empty subject and check that the previous certificate is cleared.
+            // Changing the CA or request must hide the previous issued certificate and report.
             ((TabControl)Field(manager, "tabs")).SelectedIndex = 2;
+            var response = (TextBox)Field(manager, "enrollmentOutput");
+            foreach (var field in new[] { "configuration", "requestId", "requestPath", "template" })
+            {
+                SetField(manager, "enrollmentResult", new EnrollmentResult { Certificate = fixtures["ca"] });
+                response.Text = "Request 1 issued";
+                var input = (TextBox)Field(manager, field);
+                input.Text = "2";
+                Assert(Field(manager, "enrollmentResult") == null && response.Text.Length == 0,
+                    "A changed " + field + " retained the previous enrollment result.");
+                input.Clear();
+            }
+
+            // Fail CSR validation with an empty subject and check that the previous certificate is cleared.
             SetField(manager, "enrollmentResult", new EnrollmentResult { Certificate = fixtures["ca"] });
             ((TextBox)Field(manager, "subject")).Clear();
             Complete((Task)Call(manager, "CreateCsr"));
