@@ -472,6 +472,15 @@ namespace Certitude
             var browser = new FixtureStore(configuration, browserRows);
             SetField(window, "store", browser);
             window.ConfigurationBox.Text = window.TargetText.Text = configuration;
+
+            // A local exclusion cannot establish a connection to a CA that fails on its first read.
+            browser.FailAfter = 0;
+            var excluded = new QuerySpec { Field = "Configuration", Value = targets[0] };
+            var connect = (Task<bool>)Call(window, "LoadPage", excluded, null, 0, true);
+            Complete(connect);
+            Assert(!connect.Result && BrowserWorkspace.Load(BrowserWorkspace.DefaultPath).Current.Configuration !=
+                configuration, "The browser remembered an unreachable CA excluded by a filter.");
+            browser.FailAfter = -1;
             Complete((Task)Call(window, "LoadPage", new QuerySpec { Match = SearchMatch.Contains }, null, 0, true));
             Assert(window.Certificates.Items.Count == browserRows.Length && window.ExportButton.IsEnabled &&
                 window.ResultsLoading.Visibility == Visibility.Collapsed,

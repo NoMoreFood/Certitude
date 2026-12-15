@@ -275,6 +275,16 @@ namespace Certitude
                                 sortedPage.Rows.Add(rows[i]);
                             return sortedPage;
                         }, token);
+
+                        // A local filter can exclude a new CA before any database call. Verify access before saving it.
+                        if (query == null && !source.IsAllAuthorities && result.Rows.Count == 0 &&
+                            !progress.For(source.Configuration).Responded)
+                        {
+                            progress.SetStage("Verifying CA connection");
+                            var probe = new QuerySpec { Disposition = null, PageSize = 1, Progress = progress };
+                            await Task.Run(() => source.ReadRows(probe, null, token,
+                                fields: ["RequestID"]).Any(), token);
+                        }
                     }
                     finally { queryGate.Release(); }
 

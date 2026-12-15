@@ -22,6 +22,7 @@ namespace Certitude
             internal string Configuration { get; } = configuration;
             internal long Received => Interlocked.Read(ref received);
             internal bool Completed => Volatile.Read(ref completed) != 0;
+            internal bool Responded => Volatile.Read(ref responded) != 0;
 
             internal readonly struct Call(Source source) : IDisposable
             {
@@ -32,7 +33,7 @@ namespace Certitude
             {
                 // Track outstanding calls without posting a UI update for every row or network request.
                 Volatile.Write(ref stage, message);
-                if (Interlocked.Increment(ref calls) == 1 && Volatile.Read(ref responded) == 0)
+                if (Interlocked.Increment(ref calls) == 1 && !Responded)
                     Interlocked.Exchange(ref response, Stopwatch.GetTimestamp());
                 return new Call(this);
             }
@@ -58,7 +59,7 @@ namespace Certitude
                 var seconds = (now - Interlocked.Read(ref response)) / (double)Stopwatch.Frequency;
                 waiting = !Completed && Volatile.Read(ref calls) > 0 && seconds >= 3;
                 var message = Completed ? Volatile.Read(ref unavailable) != 0 ? "Unavailable" : "Finished" :
-                    waiting ? Volatile.Read(ref responded) != 0 ?
+                    waiting ? Responded ?
                         $"Waiting for CA response ({seconds:N0}s since last response)" :
                         $"Waiting for first CA response ({seconds:N0}s)" : Volatile.Read(ref stage);
                 return Configuration + " · " + message + $" · {Received:N0} records read";
