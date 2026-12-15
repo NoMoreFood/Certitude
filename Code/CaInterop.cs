@@ -47,7 +47,8 @@ namespace Certitude
                 }
                 // Certificate properties and extensions use binary BSTRs; registry entries use native arrays.
                 var bstr = SysAllocStringByteLen(bytes, (uint)bytes.Length);
-                if (bstr == IntPtr.Zero) throw new OutOfMemoryException();
+                const int outOfMemory = unchecked((int)0x8007000E);
+                if (bstr == IntPtr.Zero) Marshal.ThrowExceptionForHR(outOfMemory);
                 Marshal.WriteInt16(Pointer, 8);
                 Marshal.WriteIntPtr(Pointer, 8, bstr);
             }
@@ -57,7 +58,7 @@ namespace Certitude
         public void Dispose()
         {
             // Free both the VARIANT payload and the storage allocated for the native call.
-            VariantClear(Pointer);
+            _ = VariantClear(Pointer);
             Marshal.FreeCoTaskMem(Pointer);
         }
 

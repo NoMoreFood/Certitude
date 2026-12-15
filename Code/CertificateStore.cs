@@ -61,7 +61,7 @@ namespace Certitude
                 if (error != 0) throw new Win32Exception(error);
                 return status == 3 ? Marshal.PtrToStringUni(name) ?? "" : "";
             }
-            finally { if (name != IntPtr.Zero) NetApiBufferFree(name); }
+            finally { if (name != IntPtr.Zero) _ = NetApiBufferFree(name); }
         }
 
         public static List<string> Discover()
