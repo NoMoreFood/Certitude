@@ -432,10 +432,12 @@ namespace Certitude
             {
                 // Decode the bundle in memory before any certificates or keys are installed.
                 input = await ReadInput(open.FileName, token);
-                var (encoded, pfx) = await Task.Run(() =>
+                var pfx = await Task.Run(() =>
                 {
                     var decoded = CertificateUtilities.DecodePublicPem(input);
-                    return (decoded, X509Certificate2.GetCertContentType(decoded) == X509ContentType.Pkcs12);
+                    if (!ReferenceEquals(decoded, input)) Array.Clear(input, 0, input.Length);
+                    input = decoded;
+                    return X509Certificate2.GetCertContentType(input) == X509ContentType.Pkcs12;
                 }, token);
                 var password = "";
                 token.ThrowIfCancellationRequested();
@@ -444,7 +446,7 @@ namespace Certitude
                     password = await Password(import ? "Import PFX" : "Open PFX", false);
                     if (password == null) return;
                 }
-                var file = await Task.Run(() => new CertificateFile(encoded, password, token, oids,
+                var file = await Task.Run(() => new CertificateFile(input, password, token, oids,
                     pfx && !import ? open.FileName : null), token);
                 var preview = file.Rows;
 
@@ -494,7 +496,7 @@ namespace Certitude
                 // Import the reviewed bundle with the chosen key policy and show per-certificate results.
                 var canExport = allowExport.IsChecked == true;
                 var report = await Task.Run(() =>
-                    CertificateUtilities.Import(encoded, password, target, name, canExport, token));
+                    CertificateUtilities.Import(input, password, target, name, canExport, token));
                 imported = true;
                 record(report);
                 Dialogs.Report(this, "Import results", report);

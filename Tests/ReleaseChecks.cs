@@ -148,7 +148,12 @@ namespace Certitude
             // Single-certificate validation must not silently inspect only the first object in a DER file.
             foreach (var suffix in new[] { new byte[] { 0 }, fixtures["sample"] })
             {
-                File.WriteAllBytes(artifactPath, fixtures["ca"].Concat(suffix).ToArray());
+                var joined = fixtures["ca"].Concat(suffix).ToArray();
+                File.WriteAllBytes(artifactPath, joined);
+                foreach (var input in new[] { joined, Encoding.ASCII.GetBytes(Pem("CERTIFICATE", joined)),
+                    Encoding.ASCII.GetBytes(certificate + Pem("CERTIFICATE", joined)) })
+                    Reject<ArgumentException>(() => BundleCount(input),
+                        "Certificate Manager silently dropped extra data within a certificate.");
                 Reject<ArgumentException>(() => CertificateValidation.ReadCertificate(artifactPath),
                     "Certificate validation silently ignored trailing DER data or another certificate.");
             }

@@ -88,9 +88,10 @@ namespace Certitude
                     token.ThrowIfCancellationRequested();
                     var bytes = CertificateUtilities.ReadEncoded(path, token: token);
                     var kind = X509Certificate2.GetCertContentType(bytes);
-                    if (kind is not (X509ContentType.Cert or X509ContentType.Pkcs7))
-                        throw new ArgumentException("Issuer files must contain public certificates or a PKCS #7 chain.");
-                    extra.Import(bytes);
+                    if (kind == X509ContentType.Cert) extra.Add(CertificateUtilities.SingleCertificate(bytes));
+                    else if (kind == X509ContentType.Pkcs7) extra.Import(bytes);
+                    else throw new ArgumentException(
+                        "Issuer files must contain public certificates or a PKCS #7 chain.");
                 }
                 // Populate the temporary Windows store with supplied issuers and CRLs.
                 foreach (var issuer in extra)

@@ -254,13 +254,27 @@ namespace Certitude
 
         public static byte[] DecodePublicPem(byte[] bytes)
         {
+            // Windows collection import can silently discard data following a single certificate.
+            static byte[] Check(byte[] encoded, X509ContentType expected = X509ContentType.Unknown)
+            {
+                var kind = X509Certificate2.GetCertContentType(encoded);
+                if (expected != X509ContentType.Unknown && kind != expected)
+                    throw new ArgumentException("The PEM contents do not match the public certificate label.");
+                if (kind == X509ContentType.Cert)
+                {
+                    using var certificate = SingleCertificate(encoded);
+                }
+                return encoded;
+            }
+
             // Binary certificates, chains and PFX files begin with an ASN.1 sequence.
-            if (bytes.Length > 0 && bytes[0] == 0x30) return bytes;
+            if (bytes.Length > 0 && bytes[0] == 0x30) return Check(bytes);
 
             // Recognize public PEM blocks while rejecting unsupported private-key PEM input.
             using var reader = new StreamReader(new MemoryStream(bytes), Encoding.ASCII, true);
             var text = reader.ReadToEnd().Trim();
-            if (!text.StartsWith("-----BEGIN", StringComparison.Ordinal)) return bytes;
+            if (!text.StartsWith("-----BEGIN", StringComparison.Ordinal))
+                return Check(Regex.IsMatch(text, @"\A[A-Za-z0-9+/=\s]+\z") ? Convert.FromBase64String(text) : bytes);
             var matches = Regex.Matches(text,
                 @"\G\s*-----BEGIN (CERTIFICATE|PKCS7)-----([A-Za-z0-9+/=\s]+)-----END \1-----\s*");
             if (matches.Count == 0 || matches.Cast<Match>().Sum(match => match.Length) != text.Length)
@@ -276,8 +290,7 @@ namespace Certitude
                     var encoded = Convert.FromBase64String(match.Groups[2].Value);
                     var expected = match.Groups[1].Value == "CERTIFICATE" ?
                         X509ContentType.Cert : X509ContentType.Pkcs7;
-                    if (X509Certificate2.GetCertContentType(encoded) != expected)
-                        throw new ArgumentException("The PEM contents do not match the public certificate label.");
+                    Check(encoded, expected);
                     if (matches.Count == 1) return encoded;
                     collection.Import(encoded, null, X509KeyStorageFlags.EphemeralKeySet);
                 }
@@ -301,7 +314,7 @@ namespace Certitude
                 var flags = X509KeyStorageFlags.PersistKeySet | (location == StoreLocation.LocalMachine ?
                     X509KeyStorageFlags.MachineKeySet : X509KeyStorageFlags.UserKeySet);
                 if (exportable) flags |= X509KeyStorageFlags.Exportable;
-                certificates.Import(DecodePublicPem(bytes), password, flags);
+                certificates.Import(bytes, password, flags);
 
                 // Report each import independently and stop remaining additions on cancellation.
                 foreach (var certificate in certificates)
