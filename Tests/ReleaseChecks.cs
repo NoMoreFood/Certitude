@@ -478,8 +478,15 @@ namespace Certitude
             ((TextBox)Field(comparison, "search")).Text = " UTC";
             var compared = (DataGrid)Field(comparison, "grid");
             Assert(compared.Items.Count > 0, "Comparison omitted UTC date matches.");
+            window.ShowPage(comparison);
+            var exporting = (Task)Call(comparison, "Export");
             TimeDisplay.Current.UseUtc = false;
             comparison.RefreshTimes(true);
+            var csvPath = Path.Combine(output, Guid.NewGuid() + ".csv");
+            ChooseOutput(window, csvPath, 1);
+            Complete(exporting);
+            Assert(!File.Exists(csvPath), "The file picker exported rows excluded by a time-zone change.");
+            window.ClosePage(comparison, null);
             Assert(compared.Items.Count == 0 && !((Button)Field(comparison, "export")).IsEnabled,
                 "Comparison retained UTC matches after switching to local time.");
             TimeDisplay.Current.UseUtc = previousUtc;

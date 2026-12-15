@@ -244,11 +244,18 @@ namespace Certitude
         private async Task Export()
         {
             // Export the displayed properties with source labels and spreadsheet formula protection.
-            var selected = grid.Items.Cast<ComparisonRow>().ToArray();
-            var first = documents[0]?.Source;
-            var second = documents[1]?.Source;
             var picker = await FilePicker.ChooseSave(this, "Comparison.csv", "CSV|*.csv");
             if (picker == null) return;
+
+            // Time-zone changes in the picker can filter rows out of the comparison.
+            var selected = grid.Items.Cast<ComparisonRow>().ToArray();
+            if (selected.Length == 0)
+            {
+                status.Text = "No matching rows to export.";
+                return;
+            }
+            var first = documents[0]?.Source;
+            var second = documents[1]?.Source;
             try
             {
                 var text = new StringBuilder(
