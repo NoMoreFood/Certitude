@@ -27,8 +27,7 @@ namespace Certitude
         private readonly CheckBox retrieve;
         private readonly CheckBox entireChain;
         private readonly ComboBox downloaded;
-        private readonly Button cancel;
-        private readonly Button saveCrl;
+        private readonly Button choose, view, native, validate, cancel, saveCrl, saveReport;
         private byte[] certificate;
         private OidNames oids;
         private CancellationTokenSource cancellation;
@@ -47,7 +46,7 @@ namespace Certitude
             // Provide certificate loading and viewing actions above the validation inputs.
             var buttons = new WrapPanel();
             editor.Children.Add(buttons);
-            Dialogs.Button(buttons, "_Open certificate…", async () =>
+            choose = Dialogs.Button(buttons, "_Open certificate…", async () =>
             {
                 // Load a public certificate and invalidate any previous validation results.
                 var open = new FilePicker() { Filter = "Public certificate|*.cer;*.crt;*.pem|All files|*.*" };
@@ -58,12 +57,13 @@ namespace Certitude
                     editor.IsEnabled = false;
                     certificate = await Task.Run(() => CertificateValidation.ReadCertificate(open.FileName));
                     identity.Text = open.FileName;
+                    ShowCertificateActions();
                     ClearResult();
                 }
                 catch (Exception error) { status.Text = CaAdministration.Error(error); }
                 finally { editor.IsEnabled = true; }
             });
-            Dialogs.Button(buttons, "_View certificate…", async () =>
+            view = Dialogs.Button(buttons, "_View certificate…", async () =>
             {
                 // Open certificate details using OID resolution allowed by the current network mode.
                 if (certificate == null) { status.Text = "Open a certificate first."; return; }
@@ -82,7 +82,7 @@ namespace Certitude
             };
             editor.Children.Add(identity);
             Dialogs.CertificateMenu(identity, () => certificate);
-            Dialogs.Button(buttons, "_Windows Certificate Viewer", () =>
+            native = Dialogs.Button(buttons, "_Windows Certificate Viewer", () =>
             {
                 // Require a loaded certificate before invoking the Windows viewer.
                 if (certificate == null) { status.Text = "Open a certificate first."; return; }
@@ -110,7 +110,8 @@ namespace Certitude
             run.Children.Add(timing);
             timeout = new TextBox { Text = "15", Width = 55 };
             Dialogs.InlineField(timing, "Retrieval Timeout (Seconds)", timeout);
-            Dialogs.Button(run, "_Validate", async () => await Validate());
+            validate = Dialogs.Button(run, "_Validate", async () => await Validate(), "PrimaryButton");
+            ShowCertificateActions();
 
             // Explain retrieval scope and create controls for cancellation and result exports.
             Dialogs.Note(editor, "Online retrieval uses the configured HTTP proxy policy for HTTP(S) CRL locations. " +
@@ -128,7 +129,7 @@ namespace Certitude
                 cancellation?.Cancel();
                 cancel.IsEnabled = false;
                 status.Text = "Cancelling after the current Windows retrieval finishes…";
-            });
+            }, "HideWhenDisabled");
             cancel.IsEnabled = false;
             saveCrl = Dialogs.Button(controls, "_Save CRL…", async () =>
             {
@@ -137,11 +138,10 @@ namespace Certitude
                 await Dialogs.SaveFile(this, selected.IsDelta ? "delta.crl" : "base.crl", "CRL|*.crl",
                     _ => selected.Encoded, status);
             });
-            saveCrl.IsEnabled = false;
             Dialogs.ComparisonMenu(downloaded, () => ComparisonSource.Encoded(
                 ((CrlResult)downloaded.SelectedItem).Encoded, ((CrlResult)downloaded.SelectedItem).Source),
                 () => downloaded.SelectedItem is CrlResult, () => cancellation == null, "CRL ");
-            Dialogs.Button(controls, "Save _report…", async () =>
+            saveReport = Dialogs.Button(controls, "Save _report…", async () =>
             {
                 // Export the visible validation report as text.
                 if (output.Text.Length == 0) return;
@@ -156,6 +156,7 @@ namespace Certitude
             Dialogs.CertificateMenu(output, () => certificate, ready: () => cancellation == null);
             layout.Children.Add(output);
             Content = layout;
+            ShowReportActions();
             Dialogs.ScrollHeader(layout, editor);
 
             // Automatically validate a certificate supplied by another workspace action.
@@ -180,22 +181,39 @@ namespace Certitude
             };
         }
 
+        private void ShowCertificateActions()
+        {
+            choose.SetResourceReference(StyleProperty, certificate == null ? "PrimaryButton" : typeof(Button));
+            view.Visibility = native.Visibility = validate.Visibility =
+                certificate == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void ShowReportActions()
+        {
+            saveReport.Visibility = output.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            saveCrl.Visibility = downloaded.Visibility =
+                downloaded.SelectedItem == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private TextBox FileInput(Panel panel, string label, string caption, string filter)
         {
             // Pair a multiline path input with a file picker for supporting validation files.
-            Dialogs.Note(panel, Dialogs.Caption(label));
-            var line = new WrapPanel();
-            panel.Children.Add(line);
-            var box = new TextBox { AcceptsReturn = true, MinLines = 2, MaxLines = 2, Width = 520,
-                Margin = new Thickness(0, 0, 8, 4),
+            var box = new TextBox { AcceptsReturn = true, MinLines = 2, MaxLines = 2,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            line.Children.Add(box);
-            Dialogs.Button(line, caption, async () =>
+            var title = Glyphs.Label(label);
+            title.Target = box;
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(box, title);
+            title.Margin = new Thickness(0, 6, 0, 3);
+            panel.Children.Add(title);
+            var line = new DockPanel();
+            panel.Children.Add(line);
+            Dialogs.Button(Dialogs.RightActions(line), caption, async () =>
             {
                 // Replace the path list with the selected supporting files.
                 var open = new FilePicker() { Filter = filter, Multiselect = true };
                 if (await open.ShowAsync() == true) box.Text = string.Join(Environment.NewLine, open.FileNames);
             });
+            line.Children.Add(box);
             return box;
         }
 
@@ -204,8 +222,9 @@ namespace Certitude
             // Clear results that no longer correspond to the current validation inputs.
             output.ClearValue(TextBox.TextProperty);
             downloaded.ItemsSource = null;
-            saveCrl.IsEnabled = false;
-            status.Text = "Inputs changed. Validate to refresh the report.";
+            ShowReportActions();
+            status.Text = certificate == null ? "Open a certificate to validate it." :
+                "Inputs changed. Validate to refresh the report.";
         }
 
         private async Task Validate()
@@ -246,7 +265,7 @@ namespace Certitude
                 TimeDisplay.Text(output, () => result.Report.ToString());
                 downloaded.ItemsSource = result.Crls;
                 downloaded.SelectedIndex = result.Crls.Count > 0 ? 0 : -1;
-                saveCrl.IsEnabled = result.Crls.Count > 0;
+                ShowReportActions();
                 status.Text = result.Summary;
             }
             catch (OperationCanceledException) { status.Text = "Validation cancelled."; }

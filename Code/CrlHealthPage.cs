@@ -284,8 +284,8 @@ namespace Certitude
                 "may use other locations. Use Certificate / CRL Check for chain and revocation validation.");
             var actions = new WrapPanel();
             header.Children.Add(actions);
-            refresh = Dialogs.Button(actions, "_Refresh", async () => await Refresh());
-            cancel = Dialogs.Button(actions, "_Cancel", Cancel);
+            refresh = Dialogs.Button(actions, "_Refresh", async () => await Refresh(), "PrimaryButton");
+            cancel = Dialogs.Button(actions, "_Cancel", Cancel, "HideWhenDisabled");
             cancel.IsEnabled = false;
             report = Dialogs.Button(actions, "View _Report…", () =>
             {
@@ -294,7 +294,7 @@ namespace Certitude
                     text.AppendLine(item.Configuration + " · " + item.Item + " · " + item.Status)
                         .AppendLine("Source: " + item.Source).AppendLine(item.Details).AppendLine();
                 Dialogs.Report(this, "CRL Health Report", text);
-            });
+            }, "HideWhenDisabled");
             report.IsEnabled = false;
             DockPanel.SetDock(status, Dock.Bottom);
             status.Margin = new Thickness(0, 6, 0, 0);

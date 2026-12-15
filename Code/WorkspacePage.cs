@@ -150,9 +150,9 @@ namespace Certitude
             header.Children.Add(label);
             var connection = new WrapPanel();
             connection.Children.Add(server);
-            Dialogs.Button(connection, "_Load Directory", async () => await connect());
+            Dialogs.Button(connection, "_Load Directory", async () => await connect(), "PrimaryButton");
             header.Children.Add(connection);
-            var scope = new TextBlock { Text = "Forest-Wide Results", FontSize = 10,
+            var scope = new TextBlock { Text = "Forest-Wide Results", FontSize = 11,
                 Margin = new Thickness(0, 0, 0, 4) };
             scope.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             header.Children.Add(scope);
@@ -270,7 +270,7 @@ namespace Certitude
             }
             footer.Children.Add(choices);
             var action = foldersOnly ? "_Select Folder" : save ? "_Save" : "_Open";
-            Dialogs.Button(choices, action, async () => await Accept());
+            Dialogs.Button(choices, action, async () => await Accept(), "PrimaryButton");
             Dialogs.Button(choices, "_Cancel", Close);
             footer.Children.Add(status);
 

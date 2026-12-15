@@ -67,10 +67,11 @@ namespace Certitude
                 // Collect the destination folder and optional private-key backup password.
                 folder = Dialogs.Field(editor, "Backup / Results Parent Folder (Existing Local Folder)",
                     Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), width: 640);
-                editor.Children.Add(new TextBlock { Text = "Private-Key Backup Password (CA And Private Key Backup Only)",
-                    Margin = new Thickness(0, 5, 0, 3) });
-                password = new PasswordBox { MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left };
-                password.Width = 380;
+                password = new PasswordBox { Width = 380, HorizontalAlignment = HorizontalAlignment.Left };
+                var label = Glyphs.Label("Private-Key Backup Password (CA And Private Key Backup Only)");
+                label.Target = password;
+                label.Margin = new Thickness(0, 5, 0, 3);
+                editor.Children.Add(label);
                 editor.Children.Add(password);
             }
 
@@ -100,14 +101,17 @@ namespace Certitude
                 cancellation?.Cancel();
                 cancel.IsEnabled = false;
                 status.Text = "Cancelling after the current CA connectivity checks finish…";
-            });
+            }, "HideWhenDisabled");
             cancel.IsEnabled = false;
-            cancel.Visibility = allAuthorities ? Visibility.Visible : Visibility.Collapsed;
-            Dialogs.Button(controls, "_Save Visible Output", async () => await Dialogs.SaveFile(this,
-                "Certitude-maintenance.txt", "Text|*.txt", _ => Encoding.UTF8.GetBytes(output.Text), status));
+            if (!allAuthorities) cancel.Visibility = Visibility.Collapsed;
+            var save = Dialogs.Button(controls, "_Save Visible Output", async () => await Dialogs.SaveFile(this,
+                "Certitude-maintenance.txt", "Text|*.txt", _ => Encoding.UTF8.GetBytes(output.Text), status),
+                "HideWhenDisabled");
+            save.IsEnabled = false;
 
             // Provide a scrolling console-style output area for maintenance results.
             output = Dialogs.OutputBox(monospace: true);
+            output.TextChanged += (sender, e) => save.IsEnabled = output.Text.Length > 0;
             layout.Children.Add(output);
             Content = layout;
             Dialogs.ScrollHeader(layout, editor);

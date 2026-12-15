@@ -85,6 +85,7 @@ namespace Certitude
 
             // Keep operation status and cancellation accessible beneath all tool tabs.
             cancel = new Button { Content = "_Cancel Operation", IsEnabled = false, Margin = new Thickness(12, 0, 0, 0) };
+            cancel.SetResourceReference(StyleProperty, "HideWhenDisabled");
             Glyphs.SetIcon(cancel, Glyphs.Cancel);
             cancel.Click += (sender, e) => cancellation?.Cancel();
             DockPanel.SetDock(cancel, Dock.Right);
@@ -122,13 +123,11 @@ namespace Certitude
 
         private DockPanel Page(string title, FrameworkElement content)
         {
-            // Create a tool tab with a consistent header area and glyph.
+            // Create a tool tab with a consistent header area.
             var page = new DockPanel { Margin = new Thickness(6) };
             DockPanel.SetDock(content, Dock.Top);
             page.Children.Add(content);
-            var tab = new TabItem { Header = Dialogs.Caption(title), Content = page };
-            Glyphs.SetIcon(tab, Glyphs.ForCaption(title));
-            tabs.Items.Add(tab);
+            tabs.Items.Add(new TabItem { Header = Dialogs.Caption(title), Content = page });
             return page;
         }
 
@@ -197,7 +196,7 @@ namespace Certitude
             header.Children.Add(choose);
             Dialogs.StackedField(choose, "Store location", location);
             Dialogs.StackedField(choose, "Store (My = Personal)", storeName);
-            Dialogs.Button(choose, "_Load store", async () => await Reload())
+            Dialogs.Button(choose, "_Load store", async () => await Reload(), "PrimaryButton")
                 .VerticalAlignment = VerticalAlignment.Bottom;
             Dialogs.Button(choose, "_Open file…", async () => await OpenFile())
                 .VerticalAlignment = VerticalAlignment.Bottom;
@@ -208,7 +207,8 @@ namespace Certitude
             // Place text, expiry, and private-key filters above the inventory actions.
             var filters = new WrapPanel { Margin = new Thickness(0, 6, 0, 9) };
             header.Children.Add(filters);
-            Dialogs.StackedField(filters, "Search subject, SAN, issuer, EKU or thumbprint", search);
+            Dialogs.StackedField(filters, "Search Certificates", search);
+            search.ToolTip = "Search by subject, SAN, issuer, EKU or thumbprint.";
             Dialogs.StackedField(filters, "Expiry", validity);
             Dialogs.StackedField(filters, "Private key association", keys);
 
@@ -781,14 +781,14 @@ namespace Certitude
                 "Use a direct connection to verify the service binding.");
             var fields = new WrapPanel();
             header.Children.Add(fields);
-            endpoint = new TextBox { Width = 235 };
-            port = new TextBox { Text = "443", Width = 75 };
-            serverName = new TextBox { Width = 235 };
-            timeout = new TextBox { Text = "15", Width = 75 };
+            endpoint = new TextBox { Width = 220 };
+            port = new TextBox { Text = "443", Width = 68 };
+            serverName = new TextBox { Width = 220 };
+            timeout = new TextBox { Text = "15", Width = 110 };
             Dialogs.StackedField(fields, "Connect to DNS name / IP", endpoint);
             Dialogs.StackedField(fields, "Port", port);
             Dialogs.StackedField(fields, "SNI / expected name (optional)", serverName);
-            Dialogs.StackedField(fields, "Timeout (s)", timeout);
+            Dialogs.StackedField(fields, "Timeout (Seconds)", timeout);
 
             // Allow expected-certificate comparison and Windows revocation checking.
             expected = Dialogs.Field(header, "Expected SHA-1 or SHA-256 Thumbprint (Optional)");
@@ -802,7 +802,7 @@ namespace Certitude
             // Expose endpoint validation and deeper certificate revocation diagnostics.
             var actions = new WrapPanel();
             header.Children.Add(actions);
-            Dialogs.Button(actions, "_Check endpoint", async () => await CheckEndpoint());
+            Dialogs.Button(actions, "_Check endpoint", async () => await CheckEndpoint(), "PrimaryButton");
             var inspect = Dialogs.Button(actions, "CRL / chain _details…", () =>
             {
                 // Pass the presented TLS certificate into the certificate validation workspace.
@@ -908,7 +908,7 @@ namespace Certitude
             // Route through the same manual proxy as the TLS check unless explicitly bypassed.
             var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             header.Children.Add(actions);
-            Dialogs.Button(actions, "Fetch and _Save", async () => await FetchChain());
+            Dialogs.Button(actions, "Fetch and _Save", async () => await FetchChain(), "PrimaryButton");
             directFetch = Check(actions, "Bypass Manual Proxy");
             directFetch.VerticalAlignment = VerticalAlignment.Center;
             directFetch.Loaded += (sender, e) => directFetch.Visibility = NetworkAccess.Current.Address == null ?
@@ -966,7 +966,8 @@ namespace Certitude
             subject = Dialogs.Field(form, "X.500 subject", "CN=server.example.com", width: 640);
             var names = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             form.Children.Add(names);
-            dns = new TextBox { Width = 280, Height = 50, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            dns = new TextBox { Width = 260, Height = 50, AcceptsReturn = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             ips = new TextBox { Width = 180, Height = 50, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             algorithm = new ComboBox { Width = 165, SelectedIndex = 1,
                 ItemsSource = new[] { "RSA 2048", "RSA 3072", "RSA 4096", "ECDSA P-256", "ECDSA P-384" } };
@@ -992,7 +993,7 @@ namespace Certitude
                 try { Dialogs.Report(this, "Certificate request settings (INF)", Options().CreateInf()); }
                 catch (Exception error) { status.Text = CaAdministration.Error(error); }
             });
-            Dialogs.Button(generate, "_Create CSR…", async () => await CreateCsr());
+            Dialogs.Button(generate, "_Create CSR…", async () => await CreateCsr(), "PrimaryButton");
 
             // Collect the target CA and an existing request file for submission.
             configuration = Dialogs.Field(form, "Certificate authority · SERVER\\CA name", config, width: 440);

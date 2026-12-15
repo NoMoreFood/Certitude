@@ -16,6 +16,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace Certitude
@@ -354,11 +356,14 @@ namespace Certitude
             Complete((Task)Call(validation, "Validate"));
             var report = (TextBox)Field(validation, "output");
             window.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle);
-            Assert(report.Text.Length > 0, "Offline validation produced no report.");
+            Assert(report.Text.Length > 0 && ((Button)Field(validation, "saveReport")).Visibility == Visibility.Visible,
+                "Offline validation produced no exportable report.");
             ((TextBox)Field(validation, "crlFiles")).Text = "other.crl";
             TimeDisplay.Current.UseUtc = !TimeDisplay.Current.UseUtc;
             window.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle);
-            Assert(report.Text.Length == 0, "Changing the time zone restored a stale validation report.");
+            Assert(report.Text.Length == 0 &&
+                ((Button)Field(validation, "saveReport")).Visibility == Visibility.Collapsed,
+                "Changing the time zone restored a stale validation report or export action.");
             TimeDisplay.Current.UseUtc = !TimeDisplay.Current.UseUtc;
 
             var manager = new CertificateToolsWindow(names: OidNames.Windows);
@@ -508,6 +513,7 @@ namespace Certitude
             var compared = (DataGrid)Field(comparison, "grid");
             Assert(compared.Items.Count > 0, "Comparison omitted UTC date matches.");
             window.ShowPage(comparison);
+            Render(window, Path.Combine(output, "comparison-results.png"), 1);
             var exporting = (Task)Call(comparison, "Export");
             TimeDisplay.Current.UseUtc = false;
             comparison.RefreshTimes(true);
@@ -521,11 +527,14 @@ namespace Certitude
             TimeDisplay.Current.UseUtc = previousUtc;
 
             var policies = new OidManagerPage();
+            var store = new CertificateStore(targets[0]);
             var pages = new (string Name, WorkspacePage Page)[]
             {
                 ("file-picker", picker), ("manager", manager), ("validation", new ValidationWindow()),
                 ("details", new DetailsWindow(fixtures["ca"])), ("oid-manager", policies),
-                ("published", published), ("comparison", new ComparisonPage())
+                ("published", published), ("comparison", new ComparisonPage()),
+                ("administration", new AdministrationWindow(store, _ => { })),
+                ("statistics", new StatisticsPage(store)), ("tools", new ToolWindow(store, _ => { }, () => { }))
             };
             foreach (var dark in new[] { false, true })
             {
@@ -536,6 +545,15 @@ namespace Certitude
                     window.ShowPage(entry.Page);
                     Render(window, Path.Combine(output, entry.Name + "-" + theme + ".png"), 1);
                     Assert(!entry.Page.IsLoaded, "Preview rendering must not trigger live initialization.");
+                    if (entry.Page is ComparisonPage)
+                    {
+                        // Both sets of source buttons must be visible before any results exist.
+                        var header = (StackPanel)Field(entry.Page, "header");
+                        var viewport = (ScrollViewer)LogicalTreeHelper.GetParent(header);
+                        Assert(viewport.ScrollableHeight == 0 && Children(header).OfType<Button>()
+                            .Count(button => button.ActualHeight > 0) == 6,
+                            "Comparison source actions are missing or below the initial viewport.");
+                    }
                     if (entry.Page == manager)
                     {
                         var tabs = (TabControl)Field(manager, "tabs");
@@ -548,6 +566,8 @@ namespace Certitude
                     }
                     if (!dark)
                     {
+                        if (entry.Page is StatisticsPage)
+                            Render(window, Path.Combine(output, "statistics-wide.png"), 1, 1280, 800);
                         window.FontSize = 18;
                         Render(window, Path.Combine(output, entry.Name + "-text-150.png"), 1);
                         if (entry.Page == manager)
@@ -635,6 +655,28 @@ namespace Certitude
             window.StatusText.Text = "Sample Data · 18 Issued Certificates · No Live CA Connection";
             window.SearchHint.Text = "Search And Sorting Cover All Matching Records";
             Render(window, Path.Combine(output, "browser-dark.png"), 1, 1280, 800);
+            App.ApplyTheme(false, false);
+            Render(window, Path.Combine(output, "browser-light.png"), 1, 1280, 800);
+            window.FontSize = 18;
+            Render(window, Path.Combine(output, "browser-text-150.png"), 1);
+            window.FontSize = 12;
+
+            // Retain the parent tool highlight and respect navigation vetoes when reopening the current view.
+            window.ShowPage(new OidManagerPage());
+            var child = new WorkspacePage();
+            var blocked = true;
+            child.Closing += (sender, e) => e.Cancel = blocked;
+            window.ShowPage(child);
+            void OpenCurrent() => ((ListBoxItem)window.Views.SelectedItem).RaiseEvent(
+                new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                    { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            OpenCurrent();
+            Assert(window.ActivePage == child && Selector.GetIsSelected(window.OidManagerButton),
+                "Blocked navigation lost the current tool.");
+            blocked = false;
+            OpenCurrent();
+            Assert(window.ActivePage == null && !Selector.GetIsSelected(window.OidManagerButton) &&
+                window.Certificates.Items.Count == browserRows.Length, "Could not reopen the current browser view.");
 
             // Cancelling a field change must restore the entire applied filter at startup.
             window.SearchBox.Text = browserRows[0].CommonName;

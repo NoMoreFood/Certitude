@@ -49,7 +49,7 @@ namespace Certitude
             {
                 if (transaction?.CanPoll == true) Reset();
                 else await Run(false);
-            });
+            }, "PrimaryButton");
             check.ToolTip = "Retrieve the SCEP capabilities and CA/RA certificates.";
 
             // Collect enrollment-only inputs separately and keep the challenge out of reports and saved settings.
@@ -80,9 +80,10 @@ namespace Certitude
             footer.Children.Add(status);
             var buttons = new WrapPanel();
             footer.Children.Add(buttons);
-            cancel = Dialogs.Button(buttons, "C_ancel", Cancel);
+            cancel = Dialogs.Button(buttons, "C_ancel", Cancel, "HideWhenDisabled");
             save = Dialogs.Button(buttons, "Save Rep_ort…", async () => await Dialogs.SaveFile(this,
-                "Certitude-SCEP.txt", "Text|*.txt", _ => Encoding.UTF8.GetBytes(report.ToString()), status));
+                "Certitude-SCEP.txt", "Text|*.txt", _ => Encoding.UTF8.GetBytes(report.ToString()), status),
+                "HideWhenDisabled");
             cancel.IsEnabled = save.IsEnabled = false;
             layout.Children.Add(output);
             Dialogs.ScrollHeader(layout, editor);

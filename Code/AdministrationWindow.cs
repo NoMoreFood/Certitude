@@ -49,9 +49,9 @@ namespace Certitude
                 cancellation?.Cancel();
                 cancel.IsEnabled = false;
                 status.Text = "Cancelling after the current CA call returns…";
-            });
+            }, "HideWhenDisabled");
             cancel.IsEnabled = false;
-            cancel.Visibility = allAuthorities ? Visibility.Visible : Visibility.Collapsed;
+            if (!allAuthorities) cancel.Visibility = Visibility.Collapsed;
             footer.Children.Add(status);
             layout.Children.Add(tabs);
             Content = layout;

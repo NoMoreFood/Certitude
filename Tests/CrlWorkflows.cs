@@ -354,10 +354,12 @@ namespace Certitude
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' " +
                 "xmlns:local='clr-namespace:Certitude;assembly=Certitude'>" +
                 source.DocumentElement.FirstChild.InnerXml + "</ResourceDictionary>");
+            App.ApplyTheme(false, false);
             var window = new MainWindow();
             app.MainWindow = window;
             window.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), window,
                 typeof(MainWindow).GetMethod("WindowLoaded", Private));
+            Render(window, Path.Combine(output, "browser-disconnected.png"), 1);
             var preference = (BrowserWorkspace)Field(window, "savedWorkspace");
             preference.PromptForCrlPublication = true;
             var offer = (Task)Call(window, "OfferCrlPublication", (object)new[] { targets[0] });

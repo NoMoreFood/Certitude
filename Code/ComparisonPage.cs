@@ -22,6 +22,8 @@ namespace Certitude
         private readonly ComparisonSource[] sources = new ComparisonSource[2];
         private readonly TextBlock[] labels = new TextBlock[2];
         private readonly StackPanel header = new StackPanel();
+        private readonly WrapPanel filters = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
+        private readonly Button[] clear = new Button[2];
         private readonly DataGrid grid = new DataGrid { SelectionMode = DataGridSelectionMode.Single };
         private readonly CheckBox differences = new CheckBox { Content = "_Differences Only", IsChecked = true,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 4) };
@@ -41,9 +43,8 @@ namespace Certitude
             var layout = new DockPanel { Margin = new Thickness(8) };
             DockPanel.SetDock(header, Dock.Top);
             layout.Children.Add(header);
-            Dialogs.Note(header, "Compare certificates, CSRs, templates and CRLs. Certificate and CSR fields align " +
-                "for request-to-issuance checks. " +
-                "Comparisons do not validate signatures, trust or effective permissions.");
+            Dialogs.Note(header, "Compare certificates, CSRs, templates and CRLs. " +
+                "This comparison does not verify signatures, trust or effective permissions.");
             var slots = new Grid();
             slots.ColumnDefinitions.Add(new ColumnDefinition());
             slots.ColumnDefinitions.Add(new ColumnDefinition());
@@ -51,15 +52,25 @@ namespace Certitude
             for (var index = 0; index < 2; index++)
             {
                 var side = index;
-                var panel = new StackPanel { Margin = new Thickness(side == 0 ? 0 : 8, 0, side == 0 ? 8 : 0, 6) };
-                Grid.SetColumn(panel, side);
-                slots.Children.Add(panel);
-                panel.Children.Add(new TextBlock { Text = side == 0 ? "Basis" : "Comparison", FontSize = 15,
-                    FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
-                labels[side] = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 38,
-                    TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 70 };
-                panel.Children.Add(labels[side]);
-                var buttons = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
+                var panel = new StackPanel();
+                var frame = new Border { Child = panel, Padding = new Thickness(10), CornerRadius = new CornerRadius(4),
+                    Margin = new Thickness(side == 0 ? 0 : 5, 0, side == 0 ? 5 : 0, 6),
+                    BorderThickness = new Thickness(1) };
+                frame.SetResourceReference(Border.BackgroundProperty, "Surface");
+                frame.SetResourceReference(Border.BorderBrushProperty, "Border");
+                Grid.SetColumn(frame, side);
+                slots.Children.Add(frame);
+                var title = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+                panel.Children.Add(title);
+                clear[side] = Dialogs.Button(Dialogs.RightActions(title), "Clear", () =>
+                {
+                    documents[side] = null;
+                    sources[side] = null;
+                    Rebuild();
+                });
+                title.Children.Add(new TextBlock { Text = side == 0 ? "Basis" : "Comparison", FontSize = 15,
+                    FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                var buttons = new WrapPanel();
                 panel.Children.Add(buttons);
                 Dialogs.Button(buttons, side == 0 ? "_File…" : "F_ile…", async () =>
                 {
@@ -76,16 +87,13 @@ namespace Certitude
                     var picker = new ComparisonTemplatePicker { Owner = this };
                     if (await picker.ShowAsync() == true) await Load(side, picker.Source);
                 });
-                Dialogs.Button(buttons, "Clear", () =>
-                {
-                    documents[side] = null;
-                    sources[side] = null;
-                    Rebuild();
-                });
+                labels[side] = new TextBlock { TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 70 };
+                labels[side].SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                panel.Children.Add(labels[side]);
             }
 
             // Keep filtering and source swapping above a virtualized table of aligned properties.
-            var filters = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
             header.Children.Add(filters);
             filters.Children.Add(differences);
             filters.Children.Add(encoding);
@@ -103,7 +111,7 @@ namespace Certitude
                 for (var side = 0; side < 2; side++)
                     if (selected[side] != null && !await Load(side, selected[side])) break;
             });
-            export = Dialogs.Button(filters, "E_xport CSV…", async () => await Export());
+            export = Dialogs.Button(filters, "E_xport CSV…", async () => await Export(), "HideWhenDisabled");
             differences.Click += (sender, e) => Filter();
             encoding.Click += (sender, e) => Filter();
             search.TextChanged += (sender, e) => Filter();
@@ -119,16 +127,16 @@ namespace Certitude
             {
                 cancellation?.Cancel();
                 cancel.IsEnabled = false;
-                status.Text = "Cancelling After The Current Read Finishes…";
-            });
+                status.Text = "Cancelling after the current read finishes…";
+            }, "HideWhenDisabled");
             DockPanel.SetDock(cancel, Dock.Right);
             progress.Children.Add(status);
-            Column("Section", nameof(ComparisonRow.Group), 115);
-            Column("Property", nameof(ComparisonRow.Property), 200);
-            Column("Result", nameof(ComparisonRow.Result), 120);
+            Column("Section", nameof(ComparisonRow.Group), 100);
+            Column("Property", nameof(ComparisonRow.Property), 160);
+            Column("Result", nameof(ComparisonRow.Result), 95);
             Column("Basis", nameof(ComparisonRow.Basis), 1, true);
             Column("Comparison", nameof(ComparisonRow.Compared), 1, true);
-            var resultStyle = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
+            var resultStyle = new Style(typeof(TextBlock), (Style)FindResource("CompactCellText"));
             var changed = new DataTrigger { Binding = new Binding(nameof(ComparisonRow.Different)), Value = true };
             changed.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.Bold));
             changed.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("Accent")));
@@ -138,7 +146,7 @@ namespace Certitude
             BusyCursor.OnSorting(grid);
             layout.Children.Add(grid);
             Content = layout;
-            Dialogs.ScrollHeader(layout, header, 200);
+            Dialogs.ScrollHeader(layout, header, 110);
             Closing += (sender, e) =>
             {
                 if (cancellation == null) return;
@@ -161,7 +169,7 @@ namespace Certitude
         {
             // Keep long encoded values compact while exposing their complete contents in the selected-row preview.
             grid.Columns.Add(new DataGridTextColumn { Header = title, Binding = new Binding(property),
-                ElementStyle = (Style)FindResource("ComparisonCellText"),
+                ElementStyle = (Style)FindResource("CompactCellText"),
                 Width = new DataGridLength(width, stretch ? DataGridLengthUnitType.Star : DataGridLengthUnitType.Pixel),
                 MinWidth = stretch ? 100 : 70 });
         }
@@ -207,10 +215,17 @@ namespace Certitude
             rows = ComparisonDocument.Compare(documents[0], documents[1]);
             for (var side = 0; side < 2; side++)
             {
-                labels[side].Text = documents[side] == null ? sources[side]?.Label ?? "Choose A Source" :
+                clear[side].Visibility = labels[side].Visibility = sources[side] == null ?
+                    Visibility.Collapsed : Visibility.Visible;
+                labels[side].Text = documents[side] == null ? sources[side]?.Label :
                     documents[side].Kind + " · " + documents[side].Source;
                 labels[side].ToolTip = labels[side].Text;
             }
+
+            // Keep the source buttons in view until there are two snapshots to compare.
+            filters.Visibility = sources.Any(source => source != null) ? Visibility.Visible : Visibility.Collapsed;
+            grid.Visibility = preview.Visibility = documents.All(document => document != null) ?
+                Visibility.Visible : Visibility.Collapsed;
             Filter();
         }
 
@@ -228,7 +243,7 @@ namespace Certitude
             Preview();
             export.IsEnabled = visible.Length > 0;
             cancel.IsEnabled = cancellation != null;
-            status.Text = documents.Any(document => document == null) ? "Choose A Basis And A Comparison Source." :
+            status.Text = documents.Any(document => document == null) ? "Choose a basis and a comparison source." :
                 $"{rows.Count(row => row.Different && row.Group != "Encoding"):N0} Different Fields · " +
                 $"{visible.Length:N0} Rows Shown · Snapshots Retained Until Replaced Or Refreshed";
         }
@@ -324,7 +339,7 @@ namespace Certitude
             var actions = new WrapPanel();
             footer.Children.Add(actions);
             use = Dialogs.Button(actions, "_Use Selected", Accept);
-            cancel = Dialogs.Button(actions, "_Cancel Read", () => cancellation?.Cancel());
+            cancel = Dialogs.Button(actions, "_Cancel Read", () => cancellation?.Cancel(), "HideWhenDisabled");
             Dialogs.Button(actions, "_Back", Close);
             footer.Children.Add(status);
             foreach (var (label, property, width) in new[] { ("Request ID", "RequestId", 0.6),
@@ -460,7 +475,7 @@ namespace Certitude
             var actions = new WrapPanel();
             footer.Children.Add(actions);
             use = Dialogs.Button(actions, "_Use Template", Accept);
-            cancel = Dialogs.Button(actions, "_Cancel Read", () => cancellation?.Cancel());
+            cancel = Dialogs.Button(actions, "_Cancel Read", () => cancellation?.Cancel(), "HideWhenDisabled");
             Dialogs.Button(actions, "_Back", Close);
             footer.Children.Add(status);
             foreach (var (label, property) in new[] { ("Display Name", "DisplayName"), ("Internal Name", "Name"),

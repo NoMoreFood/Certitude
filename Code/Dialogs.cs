@@ -40,15 +40,15 @@ namespace Certitude
             if (text.StartsWith("delete") || text.StartsWith("remove")) return Delete;
             if (text.StartsWith("revoke")) return Block;
             if (text.StartsWith("cancel") || text.StartsWith("deny")) return Cancel;
-            if (text.StartsWith("back") || text.StartsWith("newer")) return Back;
-            if (text.StartsWith("export") || text.StartsWith("save")) return Save;
+            if (text == "back" || text.StartsWith("newer")) return Back;
+            if (text.StartsWith("back up") || text.StartsWith("export") || text.StartsWith("save")) return Save;
             if (text.StartsWith("import") || text.StartsWith("accept response")) return Import;
             if (text.StartsWith("copy")) return Copy;
             if (text.Contains("compar") || text.StartsWith("swap")) return Compare;
             if (text.StartsWith("open") || text.StartsWith("browse")) return Open;
             if (text.StartsWith("load") || text.StartsWith("retrieve") || text.StartsWith("refresh")) return Refresh;
             if (text.StartsWith("friendly") || text.StartsWith("edit") || text.StartsWith("set ")) return Edit;
-            if (text.StartsWith("continue") || text.StartsWith("issue") || text.StartsWith("submit") ||
+            if (text.StartsWith("continue") || text.StartsWith("issue ") || text.StartsWith("submit") ||
                 text.Contains("check") || text.Contains("validat")) return Check;
 
             // Use field-related glyphs when no action verb identifies the control.
@@ -59,7 +59,7 @@ namespace Certitude
             if (text.Contains("store") || text.Contains("file")) return Open;
             if (text.Contains("settings") || text.Contains("configuration")) return Settings;
             if (text.Contains("certificate") || text.Contains("enroll")) return Certificate;
-            return Document;
+            return "";
         }
 
         public static Label Label(string text, bool inline = false)
@@ -68,7 +68,6 @@ namespace Certitude
             var label = new Label { Content = Dialogs.Caption(text) };
             label.SetResourceReference(FrameworkElement.StyleProperty,
                 inline ? "InlineFieldLabelStyle" : "FieldLabelStyle");
-            SetIcon(label, ForCaption(text));
             return label;
         }
     }
@@ -87,7 +86,7 @@ namespace Certitude
             return result;
         });
 
-        public static Button Button(Panel panel, string caption, Action click)
+        public static Button Button(Panel panel, string caption, Action click, string style = null)
         {
             // Create a glyph button whose spacing matches its toolbar placement.
             var button = new Button
@@ -95,6 +94,7 @@ namespace Certitude
                 Content = Caption(caption), Margin = DockPanel.GetDock(panel) == Dock.Right ?
                     new Thickness(6, 0, 0, 0) : new Thickness(0, 0, 6, 4)
             };
+            if (style != null) button.SetResourceReference(FrameworkElement.StyleProperty, style);
             Glyphs.SetIcon(button, Glyphs.ForCaption(caption));
             button.Click += (sender, e) => click();
             panel.Children.Add(button);

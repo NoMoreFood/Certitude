@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Navigation;
 using System.Windows.Threading;
@@ -391,6 +392,15 @@ namespace Certitude
             restoringView = true;
             try { change(); }
             finally { restoringView = previous; }
+        }
+
+        private void ActivateView(object sender, RoutedEventArgs e)
+        {
+            // Reopening the current view from a tool does not raise SelectionChanged.
+            if (workspace.Count == 0 || sender != Views.SelectedItem ||
+                e is KeyEventArgs key && key.Key is not (Key.Enter or Key.Space)) return;
+            e.Handled = true;
+            ReturnToBrowser();
         }
 
         private void FilterChanged(object sender, RoutedEventArgs e)
@@ -1134,6 +1144,18 @@ namespace Certitude
                 page == null ? Visibility.Collapsed : Visibility.Visible;
             WorkspaceContent.Content = page;
             WorkspaceTitle.Text = page?.Title ?? "";
+
+            // Keep the current tool highlighted while its pickers and detail pages are open.
+            var tools = SidebarItems.Children.OfType<Button>().Where(button => button.Tag is Type).ToArray();
+            var tool = workspace.LastOrDefault(item => tools.Any(button => item.GetType() == (Type)button.Tag));
+            foreach (var button in tools) Selector.SetIsSelected(button, tool?.GetType() == (Type)button.Tag);
+
+            // Replace the previous page's status without interrupting an active browser operation.
+            if (page != null && !busy && queryLoads == 0 && !discovering && !filterTimer.IsEnabled)
+            {
+                StatusText.Text = connected ? "Connected · " + TargetText.Text : "No CA connection";
+                StatusText.ToolTip = null;
+            }
         }
 
         private bool ReturnToBrowser()

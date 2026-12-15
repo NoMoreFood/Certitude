@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 
 namespace Certitude
@@ -44,15 +45,16 @@ namespace Certitude
             var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
             header.Children.Add(toolbar);
             var buttons = Dialogs.RightActions(toolbar);
-            refresh = Dialogs.Button(buttons, "_Refresh", async () => await Refresh());
-            cancel = Dialogs.Button(buttons, "_Cancel", Cancel);
+            refresh = Dialogs.Button(buttons, "_Refresh", async () => await Refresh(), "PrimaryButton");
+            cancel = Dialogs.Button(buttons, "_Cancel", Cancel, "HideWhenDisabled");
             cancel.IsEnabled = false;
             toolbar.Children.Add(new TextBlock { Text = store.Configuration +
                 "\nEntire CA · All Pages And Dispositions · Browser Filters Do Not Apply",
                 TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
 
             // Create summary cards for the principal request and storage metrics.
-            var tiles = new WrapPanel();
+            var tiles = new UniformGrid { Columns = 3 };
+            tiles.SizeChanged += (sender, e) => tiles.Columns = tiles.ActualWidth >= 960 ? 6 : 3;
             header.Children.Add(tiles);
             var labels = new[] { "Database Records", "Currently Valid", "Expires Within 30 Days",
                 "Revoked", "Pending", "Database Files" };
@@ -62,13 +64,15 @@ namespace Certitude
                 var label = Glyphs.Label(labels[i]);
                 label.Margin = new Thickness(0);
                 label.Padding = new Thickness(0);
-                label.FontSize = 10;
+                label.FontSize = 11;
                 tile.Children.Add(label);
                 cards[i] = new TextBlock { Text = "—", FontSize = 22, FontWeight = FontWeights.SemiBold };
                 cards[i].SetResourceReference(TextBlock.ForegroundProperty, "Accent");
                 tile.Children.Add(cards[i]);
-                var border = new Border { Width = 156, Margin = new Thickness(0, 0, 5, 5), Child = tile };
-                border.SetResourceReference(Border.BackgroundProperty, "SurfaceAlt");
+                var border = new Border { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1),
+                    Margin = new Thickness(0, 0, 5, 5), Child = tile };
+                border.SetResourceReference(Border.BackgroundProperty, "Surface");
+                border.SetResourceReference(Border.BorderBrushProperty, "Border");
                 tiles.Children.Add(border);
             }
             // Keep collection status and snapshot limitations visible below the statistics tabs.
@@ -287,7 +291,7 @@ namespace Certitude
             // Use wrapping cells and headers to keep long metric values readable.
             grid.Columns.Add(new DataGridTextColumn { Header = title,
                 Binding = new Binding(field) { StringFormat = format },
-                Width = new DataGridLength(width, DataGridLengthUnitType.Star), MinWidth = 45,
+                Width = new DataGridLength(width, DataGridLengthUnitType.Star), MinWidth = 88,
                 ElementStyle = (Style)Application.Current.FindResource("StatisticsCellText"),
                 HeaderStyle = (Style)Application.Current.FindResource("DetailsColumnHeaderStyle") });
         }

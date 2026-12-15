@@ -7,26 +7,26 @@ Licensed under GPLv3. See LICENSE.md.
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Certitude">
   <Application.Resources>
     <SolidColorBrush x:Key="Ink" Color="#182D43" />
-    <SolidColorBrush x:Key="Muted" Color="#62778B" />
-    <SolidColorBrush x:Key="Accent" Color="#126C75" />
+    <SolidColorBrush x:Key="Muted" Color="#50657A" />
+    <SolidColorBrush x:Key="Accent" Color="#096D73" />
     <SolidColorBrush x:Key="AppBackground" Color="#F3F6F8" />
     <SolidColorBrush x:Key="Surface" Color="White" />
     <SolidColorBrush x:Key="SurfaceAlt" Color="#EBF0F4" />
-    <SolidColorBrush x:Key="Sidebar" Color="#EAF0F4" />
+    <SolidColorBrush x:Key="Sidebar" Color="#E9F0F5" />
     <SolidColorBrush x:Key="Header" Color="#182D43" />
     <SolidColorBrush x:Key="HeaderInk" Color="White" />
     <SolidColorBrush x:Key="HeaderMuted" Color="#C4D4E0" />
-    <SolidColorBrush x:Key="Border" Color="#DCE3E8" />
-    <SolidColorBrush x:Key="GridLine" Color="#EDF0F3" />
+    <SolidColorBrush x:Key="Border" Color="#C5D2DE" />
+    <SolidColorBrush x:Key="GridLine" Color="#E6ECF1" />
     <SolidColorBrush x:Key="AlternateRow" Color="#F8FAFB" />
-    <SolidColorBrush x:Key="Hover" Color="#DFEAF0" />
-    <SolidColorBrush x:Key="Selection" Color="#CDE7E8" />
+    <SolidColorBrush x:Key="Hover" Color="#DCE9F0" />
+    <SolidColorBrush x:Key="Selection" Color="#CBE7E7" />
     <SolidColorBrush x:Key="SelectionInk" Color="#143B40" />
     <FontFamily x:Key="GlyphFont">Segoe MDL2 Assets</FontFamily>
     <DataTemplate x:Key="GlyphCaption">
       <DockPanel LastChildFill="True">
         <TextBlock x:Name="Glyph" DockPanel.Dock="Left" FontFamily="{StaticResource GlyphFont}" FontSize="13"
-                   Width="15" Margin="0,0,5,0" VerticalAlignment="Center" TextAlignment="Center"
+                   FontWeight="Normal" Width="15" Margin="0,0,5,0" VerticalAlignment="Center" TextAlignment="Center"
                    Text="{Binding (local:Glyphs.Icon), RelativeSource={RelativeSource AncestorType=Control}}" />
         <AccessText Text="{Binding}" TextWrapping="Wrap" VerticalAlignment="Center" />
       </DockPanel>
@@ -40,6 +40,7 @@ Licensed under GPLv3. See LICENSE.md.
       <Setter Property="Padding" Value="0" />
       <Setter Property="Margin" Value="0,0,0,3" />
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="ContentTemplate" Value="{StaticResource GlyphCaption}" />
     </Style>
     <Style x:Key="InlineFieldLabelStyle" TargetType="Label" BasedOn="{StaticResource FieldLabelStyle}">
@@ -76,7 +77,7 @@ Licensed under GPLv3. See LICENSE.md.
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <ControlTemplate x:Key="ButtonChrome" TargetType="ButtonBase">
-      <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="3"
+      <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="4"
               BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
               Padding="{TemplateBinding Padding}">
         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -84,6 +85,7 @@ Licensed under GPLv3. See LICENSE.md.
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}" />
           <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Hover}" />
           <Setter Property="Foreground" Value="{DynamicResource SelectionInk}" />
         </Trigger>
@@ -94,7 +96,7 @@ Licensed under GPLv3. See LICENSE.md.
         <Trigger Property="IsKeyboardFocused" Value="True">
           <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Accent}" />
         </Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55" /></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate>
     <Style TargetType="Button" BasedOn="{StaticResource InputStyle}">
@@ -106,11 +108,29 @@ Licensed under GPLv3. See LICENSE.md.
       <Setter Property="MinHeight" Value="26" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style TargetType="TextBox" BasedOn="{StaticResource InputStyle}">
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style x:Key="HideWhenDisabled" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="EditorStyle" TargetType="Control" BasedOn="{StaticResource InputStyle}">
       <Setter Property="Padding" Value="6,3" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="MinHeight" Value="26" />
+      <Style.Triggers>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="TextBox" BasedOn="{StaticResource EditorStyle}">
       <Setter Property="CaretBrush" Value="{DynamicResource Ink}" />
       <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
       <Setter Property="SelectionOpacity" Value="0.4" />
@@ -121,18 +141,10 @@ Licensed under GPLv3. See LICENSE.md.
         </Trigger>
       </Style.Triggers>
     </Style>
-    <Style TargetType="PasswordBox" BasedOn="{StaticResource InputStyle}">
-      <Setter Property="Padding" Value="6,3" />
-      <Setter Property="MinHeight" Value="26" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Style TargetType="PasswordBox" BasedOn="{StaticResource EditorStyle}">
       <Setter Property="CaretBrush" Value="{DynamicResource Ink}" />
     </Style>
-    <Style TargetType="ComboBox" BasedOn="{StaticResource InputStyle}">
-      <Setter Property="Padding" Value="6,3" />
-      <Setter Property="MinHeight" Value="26" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Style TargetType="ComboBox" BasedOn="{StaticResource EditorStyle}">
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ComboBox">
@@ -195,6 +207,7 @@ Licensed under GPLv3. See LICENSE.md.
       </Setter>
     </Style>
     <Style TargetType="ListBoxItem">
+      <Setter Property="Background" Value="Transparent" />
       <Setter Property="ContentTemplate" Value="{StaticResource GlyphCaption}" />
       <Setter Property="Foreground" Value="{DynamicResource Ink}" />
       <Setter Property="Padding" Value="7,5" />
@@ -202,7 +215,8 @@ Licensed under GPLv3. See LICENSE.md.
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="Chrome" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="3">
+            <Border x:Name="Chrome" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                    CornerRadius="4">
               <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
             </Border>
             <ControlTemplate.Triggers>
@@ -210,17 +224,53 @@ Licensed under GPLv3. See LICENSE.md.
                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Hover}" />
                 <Setter Property="Foreground" Value="{DynamicResource SelectionInk}" />
               </Trigger>
-              <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Selection}" />
-                <Setter Property="Foreground" Value="{DynamicResource SelectionInk}" />
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Selection}" />
+          <Setter Property="Foreground" Value="{DynamicResource SelectionInk}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}" />
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <DockPanel Background="Transparent">
+              <Border x:Name="Box" Width="15" Height="15" CornerRadius="3" Margin="0,0,6,0"
+                      Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Muted}"
+                      BorderThickness="1" VerticalAlignment="Center">
+                <Path x:Name="Mark" Data="M 2,7 L 5,10 11,3" Stroke="{DynamicResource Surface}"
+                      StrokeThickness="1.8" StrokeLineJoin="Round" Visibility="Collapsed" />
+              </Border>
+              <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </DockPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Hover}" />
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
               </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="{x:Null}">
+                <Setter TargetName="Mark" Property="Data" Value="M 2,6.5 H 11" />
+                <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource Accent}" />
+                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
-    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}" />
-    <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
     <Style x:Key="CalendarCell" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -416,14 +466,18 @@ Licensed under GPLv3. See LICENSE.md.
     <Style TargetType="ToolTip" BasedOn="{StaticResource InputStyle}" />
     <Style TargetType="TabControl" BasedOn="{StaticResource InputStyle}" />
     <Style TargetType="TabItem" BasedOn="{StaticResource InputStyle}">
-      <Setter Property="HeaderTemplate" Value="{StaticResource GlyphCaption}" />
-      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="Margin" Value="0,0,3,0" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabItem">
-            <Border x:Name="Chrome" Background="{DynamicResource SurfaceAlt}" Padding="{TemplateBinding Padding}"
+            <Border x:Name="Chrome" CornerRadius="4,4,0,0" Background="{DynamicResource SurfaceAlt}"
                     BorderBrush="{DynamicResource Border}" BorderThickness="1,1,1,0">
-              <ContentPresenter x:Name="TabCaption" ContentSource="Header" RecognizesAccessKey="True" />
+              <Grid>
+                <Border x:Name="Indicator" Height="3" CornerRadius="2" VerticalAlignment="Top" Margin="2,0" />
+                <ContentPresenter x:Name="TabCaption" ContentSource="Header" RecognizesAccessKey="True"
+                                  Margin="{TemplateBinding Padding}" />
+              </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -431,6 +485,7 @@ Licensed under GPLv3. See LICENSE.md.
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Surface}" />
+                <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource Accent}" />
                 <Setter TargetName="TabCaption" Property="TextElement.Foreground" Value="{DynamicResource Accent}" />
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
@@ -442,7 +497,12 @@ Licensed under GPLv3. See LICENSE.md.
       </Setter>
     </Style>
     <ControlTemplate x:Key="ScrollThumb" TargetType="Thumb">
-      <Border Background="{DynamicResource Muted}" CornerRadius="4" Margin="2" />
+      <Border x:Name="Grip" Background="{DynamicResource Muted}" CornerRadius="4" Margin="3" Opacity="0.75" />
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="Grip" Property="Opacity" Value="1" />
+        </Trigger>
+      </ControlTemplate.Triggers>
     </ControlTemplate>
     <ControlTemplate x:Key="ScrollPage" TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate>
     <Style TargetType="ScrollBar">
@@ -517,7 +577,7 @@ Licensed under GPLv3. See LICENSE.md.
       </Style.Triggers>
     </Style>
     <Style TargetType="DataGridColumnHeader">
-      <Setter Property="MinHeight" Value="27" />
+      <Setter Property="MinHeight" Value="29" />
       <Setter Property="Padding" Value="6,0" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Background" Value="{DynamicResource SurfaceAlt}" />
@@ -529,17 +589,17 @@ Licensed under GPLv3. See LICENSE.md.
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Margin" Value="0,3" />
     </Style>
-    <Style x:Key="ComparisonCellText" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
+    <Style x:Key="CompactCellText" TargetType="TextBlock" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <Style x:Key="DetailsColumnHeaderStyle" TargetType="DataGridColumnHeader"
            BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-      <Setter Property="MinHeight" Value="27" />
+      <Setter Property="MinHeight" Value="29" />
       <Setter Property="Padding" Value="6,3" />
       <Setter Property="ContentTemplate">
         <Setter.Value>
           <DataTemplate>
-            <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding}" TextWrapping="WrapWithOverflow" TextTrimming="CharacterEllipsis" />
           </DataTemplate>
         </Setter.Value>
       </Setter>

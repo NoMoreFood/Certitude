@@ -41,11 +41,14 @@ namespace Certitude
             NetworkAccess.Current = NetworkAccess.Parse(savedWorkspace.NetworkProxy);
             TimeDisplay.Current.UseUtc = savedWorkspace.UseUtc;
             UtcToggle.IsChecked = savedWorkspace.UseUtc;
-            foreach (var column in Certificates.Columns.Where(column =>
-                column.SortMemberPath is nameof(CertificateRow.NotBefore) or nameof(CertificateRow.NotAfter)))
+            var cells = (Style)FindResource("BrowserCellText");
+            foreach (var column in Certificates.Columns.OfType<DataGridTextColumn>())
             {
+                column.ElementStyle = cells;
+                if (column.SortMemberPath is not (nameof(CertificateRow.NotBefore) or nameof(CertificateRow.NotAfter)))
+                    continue;
                 TimeDisplay.Label(column, DataGridColumn.HeaderProperty, Convert.ToString(column.Header));
-                ((DataGridTextColumn)column).Binding = TimeDisplay.Binding(column.SortMemberPath, "yyyy-MM-dd HH:mm");
+                column.Binding = TimeDisplay.Binding(column.SortMemberPath, "yyyy-MM-dd HH:mm");
             }
             TimeDisplay.Label(SearchHint, TextBlock.TextProperty, "Live Filtering · Time Zone: UTC");
             TimeDisplay.Label(ExpiresFrom, ToolTipProperty, "UTC Date / Time: yyyy-MM-dd [HH:mm:ss [offset]]");
@@ -507,7 +510,7 @@ namespace Certitude
             // Give headers their own column menu while retaining the row-action context menu.
             var menu = new ContextMenu();
             menu.Opened += (sender, args) => FillColumnMenu(menu.Items);
-            var style = new Style(typeof(DataGridColumnHeader), (Style)FindResource(typeof(DataGridColumnHeader)));
+            var style = new Style(typeof(DataGridColumnHeader), (Style)FindResource("DetailsColumnHeaderStyle"));
             style.Setters.Add(new Setter(ContextMenuProperty, menu));
             Certificates.ColumnHeaderStyle = style;
             // Persist user-driven layout changes but ignore programmatic restoration events.

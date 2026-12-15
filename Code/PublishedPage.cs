@@ -62,6 +62,7 @@ namespace Certitude
             footer.Children.Add(status);
 
             // Display publication identity, expiry, and status in sortable columns.
+            grid.ColumnHeaderStyle = (Style)FindResource("DetailsColumnHeaderStyle");
             Columns((PublishedStore)stores.SelectedItem);
             BusyCursor.OnSorting(grid);
             layout.Children.Add(grid);
@@ -165,7 +166,7 @@ namespace Certitude
             {
                 Column("Subject", nameof(PublishedArtifact.Subject), 2.2);
                 Column("Issuer", nameof(PublishedArtifact.Issuer), 1.8);
-                Column("Expires (UTC)", nameof(PublishedArtifact.Expires), 1.1, "yyyy-MM-dd");
+                Column("Expires (UTC)", nameof(PublishedArtifact.Expires), 1.1, "yyyy-MM-dd", 115);
                 Column("AD Object", "Object.Name", 2);
                 Column("Status", nameof(PublishedArtifact.Status), 1.3);
             }

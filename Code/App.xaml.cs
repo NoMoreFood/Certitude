@@ -182,20 +182,20 @@ namespace Certitude
             var colors = new[,]
             {
                 { "Ink", "#182D43", "#E4ECF3" },
-                { "Muted", "#62778B", "#A3B5C6" },
-                { "Accent", "#126C75", "#67D5D0" },
+                { "Muted", "#50657A", "#A3B5C6" },
+                { "Accent", "#096D73", "#67D5D0" },
                 { "AppBackground", "#F3F6F8", "#111A24" },
                 { "Surface", "#FFFFFF", "#182431" },
                 { "SurfaceAlt", "#EBF0F4", "#223243" },
-                { "Sidebar", "#EAF0F4", "#16222F" },
+                { "Sidebar", "#E9F0F5", "#16222F" },
                 { "Header", "#182D43", "#0D151E" },
                 { "HeaderInk", "#FFFFFF", "#E4ECF3" },
                 { "HeaderMuted", "#C4D4E0", "#A3B5C6" },
-                { "Border", "#DCE3E8", "#35495C" },
-                { "GridLine", "#EDF0F3", "#283949" },
+                { "Border", "#C5D2DE", "#435B70" },
+                { "GridLine", "#E6ECF1", "#304357" },
                 { "AlternateRow", "#F8FAFB", "#1B2A39" },
-                { "Hover", "#DFEAF0", "#30465A" },
-                { "Selection", "#CDE7E8", "#245B64" },
+                { "Hover", "#DCE9F0", "#30465A" },
+                { "Selection", "#CBE7E7", "#245B64" },
                 { "SelectionInk", "#143B40", "#EEFFFF" }
             };
 
