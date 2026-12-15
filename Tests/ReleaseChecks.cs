@@ -488,6 +488,18 @@ namespace Certitude
             window.StatusText.Text = "Sample Data · 18 Issued Certificates · No Live CA Connection";
             window.SearchHint.Text = "Search And Sorting Cover All Matching Records";
             Render(window, Path.Combine(output, "browser-dark.png"), 1, 1280, 800);
+
+            // Cancelling a field change must restore the entire applied filter at startup.
+            window.SearchBox.Text = browserRows[0].CommonName;
+            window.MatchMode.SelectedIndex = (int)SearchMatch.Exact;
+            Complete((Task)Call(window, "LoadPage", Call(window, "ReadQuery"), null, 0, true));
+            SetField(window, "filtersDirty", true);
+            Call(window, "RestoreSearchFields", (object)new[] { "RequestID" });
+            Call(window, "CancelClick", null, null);
+            Call(window, "PersistWorkspace");
+            var restored = (QuerySpec)Call(new MainWindow(), "ReadQuery");
+            Assert(restored.Field == "CommonName" && restored.Value == browserRows[0].CommonName &&
+                restored.Match == SearchMatch.Exact, "A cancelled field edit corrupted the saved search.");
         }
     }
 

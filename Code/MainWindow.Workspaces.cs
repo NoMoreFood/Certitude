@@ -52,7 +52,6 @@ namespace Certitude
             TimeDisplay.Label(ExpiresBefore, ToolTipProperty, "UTC Date / Time: yyyy-MM-dd [HH:mm:ss [offset]]");
             configurations = savedWorkspace.Authorities.ToArray();
             RestoreViewControls(savedWorkspace.Current);
-            RestoreSearchFields(savedWorkspace.SearchFields);
             if (ConfigurationBox.Text.Length == 0)
             {
                 try { ConfigurationBox.Text = CertificateStore.LocalConfiguration(); }
@@ -95,7 +94,7 @@ namespace Certitude
         private BrowserView CaptureView() => new BrowserView
         {
             Configuration = store?.Configuration ?? savedWorkspace.Current.Configuration,
-            Filter = ReadQuery(), ExpiryDays = expiryDays, SortField = sortField, SortDirection = sortDirection,
+            Filter = query, ExpiryDays = expiryDays, SortField = sortField, SortDirection = sortDirection,
             AutoAuthorityColumn = autoAuthorityColumn, Columns = CaptureColumns()
         };
 
@@ -112,7 +111,6 @@ namespace Certitude
                     savedWorkspace.Current.AutoAuthorityColumn = autoAuthorityColumn;
                 }
                 savedWorkspace.UseUtc = TimeDisplay.Current.UseUtc;
-                savedWorkspace.SearchFields = ReadSearchFields();
                 savedWorkspace.Authorities = CaDirectory.Configurations(configurations).ToList();
                 savedWorkspace.Save(BrowserWorkspace.DefaultPath);
                 WorkspaceWarning("");

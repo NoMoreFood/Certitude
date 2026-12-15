@@ -455,7 +455,6 @@ namespace Certitude
             if (ReadSearchFields().Length == 0) { ((CheckBox)sender).IsChecked = true; return; }
             UpdateSearchFieldCaption();
             FilterChanged(sender, e);
-            PersistWorkspace();
         }
 
         private void SearchFieldOpened(object sender, EventArgs e) => SearchFieldOptions.Children.OfType<CheckBox>()
