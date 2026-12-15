@@ -204,23 +204,41 @@ namespace Certitude
             return bytes;
         }
 
-        internal static byte[] ReadEncoded(string path, int maximumMegabytes = 32, CancellationToken token = default) =>
-            DecodeObject(ReadBytes(path, maximumMegabytes, token));
+        private static byte[] DecodeUnarmored(byte[] bytes, out string text)
+        {
+            // Skip text conversion for binary ASN.1 sequences, including large CRLs.
+            text = null;
+            if (bytes.Length > 0 && bytes[0] == 0x30) return bytes;
+            using var reader = new StreamReader(new MemoryStream(bytes), Encoding.ASCII, true);
+            text = reader.ReadToEnd().Trim();
+            if (text.StartsWith("-----BEGIN", StringComparison.Ordinal)) return null;
+            return Regex.IsMatch(text, @"\A[A-Za-z0-9+/=\s]+\z") ? Convert.FromBase64String(text) : bytes;
+        }
 
         internal static byte[] DecodeObject(byte[] bytes, params string[] labels)
         {
-            // Normalize one public artifact while leaving content validation to its typed reader.
-            using var reader = new StreamReader(new MemoryStream(bytes), Encoding.ASCII, true);
-            var text = reader.ReadToEnd().Trim();
-            if (!text.StartsWith("-----BEGIN", StringComparison.Ordinal))
-                return Regex.IsMatch(text, @"\A[A-Za-z0-9+/=\s]+\z") ? Convert.FromBase64String(text) : bytes;
+            var decoded = DecodeObject(bytes, out var label);
+            CheckLabel(label, labels);
+            return decoded;
+        }
 
-            // Require complete armor and preserve each caller's supported object labels.
+        internal static void CheckLabel(string label, params string[] labels)
+        {
+            if (label != null && !labels.Contains(label))
+                throw new ArgumentException("The PEM label does not match the expected object type.");
+        }
+
+        internal static byte[] DecodeObject(byte[] bytes, out string label)
+        {
+            // Require one complete object and preserve its label for the typed reader.
+            label = null;
+            var decoded = DecodeUnarmored(bytes, out var text);
+            if (decoded != null) return decoded;
             var match = Regex.Match(text,
                 @"\A-----BEGIN ([A-Z0-9]+(?: [A-Z0-9]+)*)-----([A-Za-z0-9+/=\s]+)-----END \1-----\z");
-            if (!match.Success || labels.Length > 0 && !labels.Contains(match.Groups[1].Value))
-                throw new ArgumentException("Select one complete DER, base64 or PEM object with a supported label " +
-                    "and matching footer.");
+            if (!match.Success)
+                throw new ArgumentException("Select one complete DER, base64 or PEM object with a matching footer.");
+            label = match.Groups[1].Value;
             return Convert.FromBase64String(match.Groups[2].Value);
         }
 
@@ -314,16 +332,11 @@ namespace Certitude
                 return kind is X509ContentType.Pkcs7 or X509ContentType.Pkcs12 ? SingleContainer(encoded) : encoded;
             }
 
-            // Binary certificates, chains and PFX files begin with an ASN.1 sequence.
-            if (bytes.Length > 0 && bytes[0] == 0x30) return Check(bytes);
-
             // Recognize public PEM blocks while rejecting unsupported private-key PEM input.
-            using var reader = new StreamReader(new MemoryStream(bytes), Encoding.ASCII, true);
-            var text = reader.ReadToEnd().Trim();
-            if (!text.StartsWith("-----BEGIN", StringComparison.Ordinal))
-                return Check(Regex.IsMatch(text, @"\A[A-Za-z0-9+/=\s]+\z") ? Convert.FromBase64String(text) : bytes);
+            var decoded = DecodeUnarmored(bytes, out var text);
+            if (decoded != null) return Check(decoded);
             var matches = Regex.Matches(text,
-                @"\G\s*-----BEGIN (CERTIFICATE|PKCS7)-----([A-Za-z0-9+/=\s]+)-----END \1-----\s*");
+                @"\G\s*-----BEGIN ((?:X509 )?CERTIFICATE|PKCS7)-----([A-Za-z0-9+/=\s]+)-----END \1-----\s*");
             if (matches.Count == 0 || matches.Cast<Match>().Sum(match => match.Length) != text.Length)
                 throw new ArgumentException("Use a certificate/PKCS #7 PEM file, or a PFX for private keys.");
 
@@ -335,8 +348,8 @@ namespace Certitude
                 {
                     // Validate the payload before importing so public armor cannot conceal a private-key container.
                     var encoded = Convert.FromBase64String(match.Groups[2].Value);
-                    var expected = match.Groups[1].Value == "CERTIFICATE" ?
-                        X509ContentType.Cert : X509ContentType.Pkcs7;
+                    var expected = match.Groups[1].Value == "PKCS7" ?
+                        X509ContentType.Pkcs7 : X509ContentType.Cert;
                     Check(encoded, expected);
                     if (matches.Count == 1) return encoded;
                     collection.Import(encoded, null, X509KeyStorageFlags.EphemeralKeySet);

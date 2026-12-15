@@ -245,7 +245,7 @@ namespace Certitude
                     if (await open.ShowAsync() != true ||
                         !await Confirm("Import certificate into the CA database", open.FileName)) return;
                     var id = await Task.Run(() => CaAdministration.Use(admin => admin.ImportCertificate(config,
-                            Convert.ToBase64String(CertificateUtilities.ReadEncoded(open.FileName)), 1)));
+                            Convert.ToBase64String(CertificateValidation.ReadCertificate(open.FileName)), 1)));
                     Done("Imported certificate as request " + id + ".");
                 });
             }

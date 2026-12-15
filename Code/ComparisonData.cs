@@ -144,13 +144,13 @@ namespace Certitude
             token.ThrowIfCancellationRequested();
             if (encoded == null || encoded.Length == 0 || encoded.Length > 32 * 1024 * 1024)
                 throw new InvalidDataException("Select a nonempty public certificate, CSR or CRL up to 32 MB.");
-            var bytes = CertificateUtilities.DecodeObject(encoded, "CERTIFICATE", "CERTIFICATE REQUEST",
-                "NEW CERTIFICATE REQUEST", "X509 CRL", "PKCS7", "CMS");
+            var bytes = CertificateUtilities.DecodeObject(encoded, out var label);
             var root = ComparisonDer.Parse(bytes);
             var parts = root.Children(0x30);
             if (parts.Length > 0 && parts[0].Tag == 6)
             {
                 // Unwrap signed PKCS #10 and CMC requests without validating or trusting their signers.
+                CertificateUtilities.CheckLabel(label, "PKCS7", "CMS");
                 var message = new SignedCms();
                 message.Decode(bytes);
                 if (message.ContentInfo.Content.Length == 0) throw new InvalidDataException(
@@ -166,12 +166,21 @@ namespace Certitude
                 wrapped.Add("Request", "Container", message.ContentInfo.ContentType.Value);
                 return wrapped;
             }
-            if (IsRequest(root)) return Request(root, source, token);
+            if (IsRequest(root))
+            {
+                CertificateUtilities.CheckLabel(label, "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST");
+                return Request(root, source, token);
+            }
             if (parts.Length != 3 || parts[0].Tag != 0x30 || parts[1].Tag != 0x30 || parts[2].Tag != 3)
                 throw new InvalidDataException("Select one public certificate, PKCS #10 CSR or CRL.");
             var body = parts[0].Children();
             if (body.Length >= 6 && (body[0].Tag == 0xa0 ||
-                body[0].Tag == 2 && body[3].Tag == 0x30)) return Certificate(root, source, token);
+                body[0].Tag == 2 && body[3].Tag == 0x30))
+            {
+                CertificateUtilities.CheckLabel(label, "CERTIFICATE", "X509 CERTIFICATE");
+                return Certificate(root, source, token);
+            }
+            CertificateUtilities.CheckLabel(label, "X509 CRL", "CRL");
             return Crl(root, source, token);
         }
 

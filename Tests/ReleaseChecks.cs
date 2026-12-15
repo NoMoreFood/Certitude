@@ -164,8 +164,6 @@ namespace Certitude
                     foreach (var bytes in encodings)
                     {
                         File.WriteAllBytes(artifactPath, bytes);
-                        Assert(CertificateUtilities.ReadEncoded(artifactPath).SequenceEqual(artifact.Bytes),
-                            "Reading an encoded artifact changed its payload.");
                         var actual = ComparisonSource.File(artifactPath).Read(CancellationToken.None);
                         Assert(actual.Kind == expected.Kind &&
                             !ComparisonDocument.Compare(expected, actual).Any(row => row.Different),
@@ -184,14 +182,18 @@ namespace Certitude
                 }
             }
             foreach (var malformed in new[] { certificate + certificate, certificate + "trailing data",
+                Pem("X509 CRL", fixtures["ca"]), Pem("CERTIFICATE REQUEST", fixtures["ca"]),
                 certificate.Replace("END CERTIFICATE", "END X509 CRL"), "-----BEGIN CERTIFICATE-----\r\nAA==" })
             {
                 File.WriteAllText(artifactPath, malformed, Encoding.Unicode);
                 Reject<ArgumentException>(() => CertificateValidation.ReadCertificate(artifactPath),
-                    "Single-certificate validation accepted incomplete or multiple PEM objects.");
+                    "Single-certificate validation accepted malformed or mislabeled PEM.");
                 Reject<ArgumentException>(() => ComparisonSource.File(artifactPath).Read(CancellationToken.None),
                     "Comparison silently ignored malformed PEM contents.");
             }
+            File.WriteAllText(artifactPath, Pem("X509 CRL", fixtures["ca"]));
+            Reject<ArgumentException>(() => CertificateValidation.Validate(fixtures["sample"], [artifactPath], [],
+                true, false, false, 15, default, null), "A certificate labeled as a CRL was accepted as an issuer.");
             Reject<ArgumentException>(() => CertificateUtilities.DecodeObject(Encoding.ASCII.GetBytes(certificate),
                 "CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST"), "Request submission accepted certificate armor.");
             Reject<ArgumentException>(() => CertificateUtilities.DecodeObject(bundle, "X509 CRL", "CRL"),

@@ -55,7 +55,8 @@ namespace Certitude
         public static byte[] ReadCertificate(string path)
         {
             // Require one public certificate before returning normalized DER bytes.
-            var bytes = CertificateUtilities.ReadEncoded(path);
+            var bytes = CertificateUtilities.DecodeObject(CertificateUtilities.ReadBytes(path),
+                "CERTIFICATE", "X509 CERTIFICATE");
             using var certificate = CertificateUtilities.SingleCertificate(bytes);
             return bytes;
         }
@@ -84,21 +85,20 @@ namespace Certitude
                 // Load only public issuer certificates or chains into the validation context.
                 foreach (var path in issuers)
                 {
-                    token.ThrowIfCancellationRequested();
-                    var bytes = CertificateUtilities.ReadEncoded(path, token: token);
+                    var input = CertificateUtilities.ReadBytes(path, token: token);
+                    var bytes = CertificateUtilities.DecodePublicPem(input);
                     var kind = X509Certificate2.GetCertContentType(bytes);
-                    if (kind == X509ContentType.Cert) extra.Add(CertificateUtilities.SingleCertificate(bytes));
-                    else if (kind == X509ContentType.Pkcs7) extra.Import(CertificateUtilities.SingleContainer(bytes));
-                    else throw new ArgumentException(
-                        "Issuer files must contain public certificates or a PKCS #7 chain.");
+                    if (kind is not (X509ContentType.Cert or X509ContentType.Pkcs7))
+                        throw new ArgumentException("Select public issuer certificates or a PKCS #7 chain.");
+                    extra.Import(bytes);
                 }
                 // Populate the temporary Windows store with supplied issuers and CRLs.
                 foreach (var issuer in extra)
                     if (!CertAddCertificateContextToStore(store, issuer.Handle, 4, IntPtr.Zero)) throw NativeError();
                 foreach (var path in crls)
                 {
-                    token.ThrowIfCancellationRequested();
-                    AddCrl(store, inputs, path, CertificateUtilities.ReadEncoded(path, 100, token));
+                    var bytes = CertificateUtilities.ReadBytes(path, 100, token);
+                    AddCrl(store, inputs, path, CertificateUtilities.DecodeObject(bytes, "X509 CRL", "CRL"));
                 }
 
                 // Collect the certificate distribution points for reporting and optional retrieval.
