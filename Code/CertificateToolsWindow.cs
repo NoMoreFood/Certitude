@@ -795,7 +795,7 @@ namespace Certitude
             var actions = new WrapPanel();
             header.Children.Add(actions);
             Dialogs.Button(actions, "_Check endpoint", async () => await CheckEndpoint());
-            Dialogs.Button(actions, "CRL / chain _details…", () =>
+            var inspect = Dialogs.Button(actions, "CRL / chain _details…", () =>
             {
                 // Pass the presented TLS certificate into the certificate validation workspace.
                 if (tlsResult?.Certificate == null)
@@ -804,20 +804,44 @@ namespace Certitude
             });
 
             // Provide certificate, chain, and report exports from the last endpoint result.
-            Dialogs.Button(actions, "Export _certificate…", async () => await SaveTls(false));
-            Dialogs.Button(actions, "Export _chain…", async () => await SaveTls(true));
-            Dialogs.Button(actions, "_Save report…", async () => await SaveText(tlsOutput.Text, "tls-report.txt"));
+            var leaf = Dialogs.Button(actions, "Export _certificate…", async () => await SaveTls(false));
+            var chain = Dialogs.Button(actions, "Export _chain…", async () => await SaveTls(true));
+            var report = Dialogs.Button(actions, "_Save report…", async () =>
+                await SaveText(tlsOutput.Text, "tls-report.txt"));
             tlsOutput = Dialogs.OutputBox(monospace: true);
+            void UpdateActions()
+            {
+                inspect.Visibility = leaf.Visibility = chain.Visibility = tlsResult?.Certificate == null ?
+                    Visibility.Collapsed : Visibility.Visible;
+                report.Visibility = tlsOutput.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            }
+            UpdateActions();
+            tlsOutput.TextChanged += (sender, e) => UpdateActions();
             Dialogs.CertificateMenu(tlsOutput, () => tlsResult?.Certificate, ready: () => cancellation == null);
             page.Children.Add(tlsOutput);
             Dialogs.ScrollHeader(page, header);
+
+            // Keep results tied to the connection and validation settings that produced them.
+            void Invalidate(object sender, RoutedEventArgs e)
+            {
+                if (tlsResult == null && tlsOutput.Text.Length == 0) return;
+                tlsResult = null;
+                tlsOutput.ClearValue(TextBox.TextProperty);
+                status.Text = "Settings changed. Check the endpoint again.";
+            }
+            foreach (var box in new[] { endpoint, port, serverName, expected, timeout }) box.TextChanged += Invalidate;
+            foreach (var option in new[] { checkRevocation, directTls })
+            {
+                option.Checked += Invalidate;
+                option.Unchecked += Invalidate;
+            }
         }
 
         private Task CheckEndpoint() => Run("Connecting and validating TLS…", async token =>
         {
             // Clear the prior endpoint result and capture validated connection settings.
             tlsResult = null;
-            tlsOutput.Clear();
+            tlsOutput.ClearValue(TextBox.TextProperty);
             if (!int.TryParse(port.Text, out var targetPort) || !int.TryParse(timeout.Text, out var seconds))
                 throw new ArgumentException("Enter a numeric port and timeout.");
             var host = endpoint.Text;

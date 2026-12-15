@@ -485,11 +485,27 @@ namespace Certitude
                         using var peer = listener.AcceptTcpClient();
                         TlsServer(peer.GetStream());
                     });
-                    var local = CertificateUtilities.Probe("127.0.0.1", port, "sni.invalid", false, 5, "", default,
-                        OidNames.Windows).GetAwaiter().GetResult();
+                    var manager = new CertificateToolsWindow(names: OidNames.Windows);
+                    ((TabControl)Field(manager, "tabs")).SelectedIndex = 1;
+                    var host = (TextBox)Field(manager, "endpoint");
+                    host.Text = "127.0.0.1";
+                    ((TextBox)Field(manager, "port")).Text = port.ToString();
+                    ((TextBox)Field(manager, "serverName")).Text = "sni.invalid";
+                    ((CheckBox)Field(manager, "checkRevocation")).IsChecked = false;
+                    ((TextBox)Field(manager, "timeout")).Text = "5";
+                    Complete((Task)Call(manager, "CheckEndpoint"));
+                    var local = (TlsProbeResult)Field(manager, "tlsResult");
                     Assert(handshake.Wait(5000) && local.Certificate?.SequenceEqual(tlsCert.RawData) == true &&
                         local.Report.ToString().Contains("Route: Direct connection (loopback)"),
                         local.Report.ToString());
+
+                    // Changing an endpoint invalidates its report and certificate across time-zone changes.
+                    host.Text = "other.invalid";
+                    TimeDisplay.Current.UseUtc = !TimeDisplay.Current.UseUtc;
+                    TimeDisplay.Current.UseUtc = !TimeDisplay.Current.UseUtc;
+                    Assert(Field(manager, "tlsResult") == null &&
+                        ((TextBox)Field(manager, "tlsOutput")).Text.Length == 0,
+                        "Changing the TLS endpoint retained the previous certificate or report.");
                 }
 
                 // Trust only this fixture in the test process for a successful HTTPS discovery and enrollment.
