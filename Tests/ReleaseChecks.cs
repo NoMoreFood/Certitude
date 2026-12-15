@@ -610,12 +610,16 @@ namespace Certitude
             // A local exclusion cannot establish a connection to a CA that fails on its first read.
             browser.FailAfter = 0;
             var excluded = new QuerySpec { Field = "Configuration", Value = targets[0] };
-            var connect = (Task<bool>)Call(window, "LoadPage", excluded, null, 0, true);
-            Complete(connect);
-            Assert(!connect.Result && BrowserWorkspace.Load(BrowserWorkspace.DefaultPath).Current.Configuration !=
-                configuration, "The browser remembered an unreachable CA excluded by a filter.");
+            Complete((Task)Call(window, "LoadPage", excluded, null, 0, true));
+            var failed = BrowserWorkspace.Load(BrowserWorkspace.DefaultPath);
+            Assert(failed.Current.Configuration != configuration && !failed.Authorities.Contains(configuration),
+                "The browser remembered an unreachable CA excluded by a filter.");
+
+            // A successful refresh after a connection error must also populate the remembered authority list.
             browser.FailAfter = -1;
-            Complete((Task)Call(window, "LoadPage", new QuerySpec { Match = SearchMatch.Contains }, null, 0, true));
+            Complete((Task)Call(window, "Refresh", false));
+            Assert(BrowserWorkspace.Load(BrowserWorkspace.DefaultPath).Authorities.Contains(configuration),
+                "A successful retry was omitted from the remembered authorities.");
             Assert(window.Certificates.Items.Count == browserRows.Length && window.ExportButton.IsEnabled &&
                 window.ResultsLoading.Visibility == Visibility.Collapsed,
                 "The browser did not publish its completed page or clear loading state.");

@@ -29,6 +29,7 @@ namespace Certitude
             { Interval = TimeSpan.FromMilliseconds(400) };
         private readonly SemaphoreSlim queryGate = new SemaphoreSlim(1, 1);
         private CertificateStore store;
+        private bool connected;
         private CertificatePage page;
         private QuerySpec query;
         private QuerySpec loadingQuery;
@@ -137,23 +138,12 @@ namespace Certitude
                 Title = applicationTitle + " — " + store.Configuration;
 
                 // Discard the previous query, rows, and page cursors before the first lookup.
-                page = null;
-                query = null;
+                connected = false;
+                ClearViewRows();
                 sortedRows = null;
-                Certificates.ItemsSource = null;
-                EmptyText.Visibility = Visibility.Collapsed;
-                cursors.Clear();
-                cursors.Add(null);
-                pageIndex = 0;
                 filtersDirty = true;
                 UpdateControls();
-
-                // Remember successful single-CA connections in the authority selector.
-                if (await LoadPage(ReadQuery(), null, 0, true) && !store.IsAllAuthorities)
-                {
-                    UpdateAuthorities(new[] { store.Configuration });
-                    PersistWorkspace();
-                }
+                await LoadPage(ReadQuery(), null, 0, true);
             }
             catch (Exception error) { ShowError(error); }
         }
@@ -206,7 +196,7 @@ namespace Certitude
             catch (Exception error) { UtcToggle.IsChecked = previousUtc; ShowError(error); }
         }
 
-        private async Task<bool> LoadPage(QuerySpec spec, CertificateRow before, int targetPage, bool reset)
+        private async Task LoadPage(QuerySpec spec, CertificateRow before, int targetPage, bool reset)
         {
             // Cancel the previous query and decide whether its sorted snapshot can be reused.
             using var cursor = BusyCursor.Enter();
@@ -277,7 +267,7 @@ namespace Certitude
                         }, token);
 
                         // A local filter can exclude a new CA before any database call. Verify access before saving it.
-                        if (query == null && !source.IsAllAuthorities && result.Rows.Count == 0 &&
+                        if (!connected && !source.IsAllAuthorities && result.Rows.Count == 0 &&
                             !progress.For(source.Configuration).Responded)
                         {
                             progress.SetStage("Verifying CA connection");
@@ -327,8 +317,11 @@ namespace Certitude
                     Record($"{page.Rows.Count:N0} records loaded in {watch.Elapsed.TotalSeconds:N2}s. " +
                         (rows != null ? $"{rows.Length:N0} matching records sorted." :
                         page.HasMore ? "More records available." : "End of results."));
+
+                    // Remember the first successful connection, including a retry after a failed or cancelled load.
+                    if (!connected && !source.IsAllAuthorities) UpdateAuthorities([source.Configuration]);
+                    connected = true;
                     if (reset) PersistWorkspace();
-                    return true;
                 }
                 catch (OperationCanceledException)
                 {
@@ -339,7 +332,7 @@ namespace Certitude
                 catch (Exception error)
                 {
                     // Ignore superseded failures and surface errors from the current query.
-                    if (request.IsCancellationRequested) return false;
+                    if (request.IsCancellationRequested) return;
                     SearchHint.Text = CaAdministration.Error(error);
                     SearchHint.ToolTip = SearchHint.Text;
                     Record(SearchHint.Text);
@@ -359,7 +352,6 @@ namespace Certitude
                     UpdateControls();
                 }
             }
-            return false;
         }
 
         private async void RefreshClick(object sender, RoutedEventArgs e) => await Refresh(true);
