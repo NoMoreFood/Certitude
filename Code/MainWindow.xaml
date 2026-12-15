@@ -344,7 +344,8 @@ Licensed under GPLv3. See LICENSE.md.
                         local:Glyphs.Icon="{x:Static local:Glyphs.Cancel}" />
               </WrapPanel>
               <TextBlock x:Name="SearchHint" Text="Live Filtering · Dates In UTC" Foreground="{DynamicResource Muted}"
-                         FontSize="11" TextTrimming="CharacterEllipsis" />
+                         FontSize="11" TextTrimming="CharacterEllipsis"
+                         ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
               <ScrollViewer x:Name="AuthorityNotice" Visibility="Collapsed" MaxHeight="80" Margin="0,6,0,0"
                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <TextBlock x:Name="AuthorityNoticeText" TextWrapping="Wrap" />

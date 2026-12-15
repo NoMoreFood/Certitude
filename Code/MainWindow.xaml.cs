@@ -127,11 +127,11 @@ namespace Certitude
             try
             {
                 // Create the selected single-CA or combined connection and update its identity display.
-                filterTimer.Stop();
                 var configuration = ReadConfiguration();
                 store = configuration.Equals(CaDirectory.AllAuthorities, StringComparison.OrdinalIgnoreCase) ?
                     new AllCertificateStore(configurations.Select(value => new CertificateStore(value))) :
                     new CertificateStore(configuration);
+                filterTimer.Stop();
                 TargetText.Text = store.IsAllAuthorities ? $"All CAs · {configurations.Length:N0} authorities" :
                     store.Configuration;
                 TargetText.ToolTip = store.IsAllAuthorities ? string.Join(Environment.NewLine, configurations) :
@@ -312,7 +312,6 @@ namespace Certitude
                     EmptyText.Text = "No records match these filters.";
                     EmptyText.Visibility = page.Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                     SearchHint.Text = "Search And Sorting Cover All Matching Records · " + source.SearchStatus;
-                    SearchHint.ToolTip = SearchHint.Text;
 
                     // Report lookup duration and whether more matching records remain.
                     Record($"{page.Rows.Count:N0} records loaded in {watch.Elapsed.TotalSeconds:N2}s. " +
@@ -335,7 +334,6 @@ namespace Certitude
                     // Ignore superseded failures and surface errors from the current query.
                     if (request.IsCancellationRequested) return;
                     SearchHint.Text = CaAdministration.Error(error);
-                    SearchHint.ToolTip = SearchHint.Text;
                     Record(SearchHint.Text);
                 }
                 finally
@@ -379,11 +377,13 @@ namespace Certitude
                 if (refreshNames) OidNames.Invalidate();
                 sortedRows = null;
                 filtersDirty = true;
-                queryCancellation?.Cancel();
-                UpdateControls();
                 await LoadPage(spec, null, 0, true);
             }
-            catch (ArgumentException error) { SearchHint.Text = error.Message; }
+            catch (ArgumentException error)
+            {
+                SearchHint.Text = error.Message;
+                UpdateControls();
+            }
         }
 
         private void WithoutFiltering(Action change)
@@ -584,7 +584,8 @@ namespace Certitude
             UpdateSavedViewControls();
             PreviousButton.IsEnabled = !working && !filtersDirty && pageIndex > 0;
             NextButton.IsEnabled = !working && !filtersDirty && page != null && page.HasMore;
-            CancelButton.IsEnabled = working || filterTimer.IsEnabled;
+            CancelButton.IsEnabled = filterTimer.IsEnabled || queryCancellation?.IsCancellationRequested == false ||
+                cancellation?.IsCancellationRequested == false;
             Progress.Visibility = working || discovering ? Visibility.Visible : Visibility.Collapsed;
             ResultsLoading.Visibility = queryLoads > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -643,9 +644,10 @@ namespace Certitude
             filterTimer.Stop();
             queryCancellation?.Cancel();
             cancellation?.Cancel();
-            SearchHint.Text = "Search cancelled. Refresh or change the filters to continue.";
-            StatusText.Text = "Cancelling after the current CA call returns…";
-            CancelButton.IsEnabled = false;
+            if (!busy)
+                SearchHint.Text = "Search cancelled. Refresh or change the filters to continue.";
+            Record(busy || queryLoads > 0 ? "Cancelling after the current CA call returns…" : "Search cancelled.");
+            UpdateControls();
         }
 
         private void Record(string message)

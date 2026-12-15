@@ -702,7 +702,17 @@ namespace Certitude
             Complete((Task)Call(window, "LoadPage", Call(window, "ReadQuery"), null, 0, true));
             SetField(window, "filtersDirty", true);
             Call(window, "RestoreSearchFields", (object)new[] { "RequestID" });
+            var timer = (DispatcherTimer)Field(window, "filterTimer");
+            timer.Start();
+            Call(window, "UpdateControls");
             Call(window, "CancelClick", null, null);
+            Assert(!timer.IsEnabled && !window.CancelButton.IsEnabled && window.StatusText.Text == "Search cancelled.",
+                "Cancelling a delayed search left the browser waiting for a CA call.");
+            timer.Start();
+            Call(window, "UpdateControls");
+            Complete((Task)Call(window, "Refresh", false));
+            Assert(!window.CancelButton.IsEnabled && window.SearchHint.Text.Contains("positive request ID"),
+                "A rejected filter left a nonexistent search available for cancellation.");
             Call(window, "PersistWorkspace");
             var restored = (QuerySpec)Call(new MainWindow(), "ReadQuery");
             Assert(restored.Field == "CommonName" && restored.Value == browserRows[0].CommonName &&
