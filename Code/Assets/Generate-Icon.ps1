@@ -10,6 +10,7 @@ using namespace System.Windows.Media.Imaging
 
 # Load the WPF drawing types and stop if icon generation fails.
 $ErrorActionPreference = 'Stop'
+[AppContext]::SetSwitch('Switch.System.Windows.Media.ShouldRenderEvenWhenNoDisplayDevicesAreAvailable', $true)
 Add-Type -AssemblyName PresentationCore, WindowsBase
 
 function Write-Png([DrawingVisual] $visual, [int] $width, [int] $height, [Stream] $stream)
