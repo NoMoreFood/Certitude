@@ -94,7 +94,7 @@ namespace Certitude
                 using var cursor = BusyCursor.Enter();
                 busy = true;
                 tabs.IsEnabled = false;
-                status.Text = caption.Replace("_", "") + "…";
+                status.Text = caption.Replace("_", "").TrimEnd('…') + "…";
                 try { await operation(); }
                 catch (Exception error)
                 {
@@ -227,11 +227,11 @@ namespace Certitude
                 {
                     // Choose a request and confirm its enrollment attributes before submitting it.
                     var open = new FilePicker() { Filter = "PKCS #10 request|*.req;*.csr;*.p10;*.pem|All files|*.*" };
-                    if (await open.ShowAsync() != true) return;
+                    if (await open.ShowAsync() != true) { Done("Submission cancelled."); return; }
                     var attributes = await Dialogs.Prompt(this, "Request attributes",
                         "Optional Name:Value pairs, one per line", "", true);
-                    if (attributes == null ||
-                        !await Confirm("Submit certificate request", open.FileName + "\r\n" + attributes)) return;
+                    if (attributes == null) { Done("Submission cancelled."); return; }
+                    if (!await Confirm("Submit certificate request", open.FileName + "\r\n" + attributes)) return;
 
                     // Submit the request in the background and show the resulting disposition.
                     var result = await Task.Run(() => CaAdministration.Submit(config, open.FileName, attributes));
@@ -242,8 +242,8 @@ namespace Certitude
                 {
                     // Confirm the selected public certificate before importing it into the CA database.
                     var open = new FilePicker() { Filter = "Certificate|*.cer;*.crt;*.pem|All files|*.*" };
-                    if (await open.ShowAsync() != true ||
-                        !await Confirm("Import certificate into the CA database", open.FileName)) return;
+                    if (await open.ShowAsync() != true) { Done("Import cancelled."); return; }
+                    if (!await Confirm("Import certificate into the CA database", open.FileName)) return;
                     var id = await Task.Run(() => CaAdministration.Use(admin => admin.ImportCertificate(config,
                             Convert.ToBase64String(CertificateValidation.ReadCertificate(open.FileName)), 1)));
                     Done("Imported certificate as request " + id + ".");
@@ -379,7 +379,7 @@ namespace Certitude
                 var number = int.Parse(index.Text, CultureInfo.InvariantCulture);
                 var delta = exportKind.SelectedIndex == 1;
                 var save = await FilePicker.ChooseSave(this, delta ? "delta.crl" : "base.crl", "CRL|*.crl");
-                if (save == null) return;
+                if (save == null) { Done("Export cancelled."); return; }
                 await Task.Run(() => CertificateUtilities.WriteAtomic(save.FileName,
                     CaAdministration.ReadCrl(config, delta, number), save.Overwrite));
                 Done("CRL saved to " + save.FileName);

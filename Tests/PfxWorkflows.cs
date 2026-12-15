@@ -136,7 +136,9 @@ namespace Certitude
                 Assert(File.ReadAllBytes(input).SequenceEqual(original), "An export overwrote its source PFX.");
                 File.WriteAllText(destination, "existing");
                 Complete(Save(CertificateExportFormat.Pkcs8Pem, destination, accept: false));
-                Assert(File.ReadAllText(destination) == "existing", "Cancelling key export replaced its destination.");
+                Assert(File.ReadAllText(destination) == "existing" &&
+                    ((TextBlock)Field(manager, "status")).Text.Contains("cancelled"),
+                    "Cancelling key export replaced the destination or left the export in progress.");
 
                 // A locked destination must keep both its contents and its original access rules.
                 var acl = File.GetAccessControl(destination);

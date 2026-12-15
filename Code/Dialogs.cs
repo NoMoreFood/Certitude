@@ -370,7 +370,7 @@ namespace Certitude
             menu.Opened += (sender, e) => Update();
         }
 
-        public static Task ExportCertificate(DependencyObject owner, byte[] encoded, string fileName) =>
+        public static Task<string> ExportCertificate(DependencyObject owner, byte[] encoded, string fileName) =>
             SaveFile(owner, fileName, "DER Certificate|*.cer|PEM Certificate|*.pem",
                 format => CertificateUtilities.ExportPublic([encoded], format - 1));
 

@@ -139,10 +139,11 @@ namespace Certitude
             return check;
         }
 
-        private async Task Run(string message, Func<CancellationToken, Task> operation, bool resolveNames = true)
+        private async Task<bool> Run(string message, Func<CancellationToken, Task<string>> operation,
+            bool resolveNames = true)
         {
             // Serialize tool operations and expose a shared cancellation control.
-            if (cancellation != null) return;
+            if (cancellation != null) return false;
             using var cursor = BusyCursor.Enter();
             using var request = new CancellationTokenSource();
             cancellation = request;
@@ -155,8 +156,10 @@ namespace Certitude
                 // Refresh OID names before running the operation and append resolution status.
                 if (resolveNames) oids = await Task.Run(() => oidNames.Value.Refresh(), request.Token);
                 request.Token.ThrowIfCancellationRequested();
-                await operation(request.Token);
-                if (resolveNames) status.Text += " · " + oids.Status;
+                var result = await operation(request.Token);
+                status.Text = result ?? "Operation cancelled.";
+                if (result != null && resolveNames) status.Text += " · " + oids.Status;
+                return result != null;
             }
             catch (OperationCanceledException)
             {
@@ -183,6 +186,7 @@ namespace Certitude
                 cancel.IsEnabled = false;
                 UpdateContextMenu();
             }
+            return false;
         }
 
         private Task<bool> Confirm(string title, string text) => Dialogs.Confirm(this, title, text);
@@ -223,13 +227,11 @@ namespace Certitude
             {
                 // Export only the currently filtered inventory rows to CSV.
                 var save = await FilePicker.ChooseSave(this, "certificate-inventory.csv", "CSV|*.csv");
-                if (save != null)
-                {
-                    var visible = inventory.Items.Cast<InventoryCertificate>().ToArray();
-                    await Task.Run(() => CertificateUtilities.ExportInventory(visible, save.FileName, save.Overwrite),
-                        token);
-                    status.Text = "Exported the filtered inventory.";
-                }
+                if (save == null) return null;
+                var visible = inventory.Items.Cast<InventoryCertificate>().ToArray();
+                await Task.Run(() =>
+                    CertificateUtilities.ExportInventory(visible, save.FileName, save.Overwrite), token);
+                return "Exported the filtered inventory.";
             })).Tag = "CSV";
 
             // Add private-key and store-editing actions to the inventory toolbar.
@@ -403,7 +405,7 @@ namespace Certitude
                 loadedStore = name;
                 source.Text = Environment.MachineName + " · " + target + "\\" + name;
                 ApplyFilters();
-                status.Text = $"Loaded {rows.Count:N0} certificates. " +
+                return $"Loaded {rows.Count:N0} certificates. " +
                     "Private key access and trust have not been tested.";
             });
         }
@@ -432,7 +434,6 @@ namespace Certitude
             if (await open.ShowAsync() != true) return;
             var target = Location;
             var name = (string)storeName.SelectedItem;
-            var imported = false;
             byte[] input = null;
             var operation = Run(import ? "Reading import file…" : "Opening certificate file…", async token =>
             {
@@ -450,7 +451,7 @@ namespace Certitude
                 if (pfx)
                 {
                     password = await Password(import ? "Import PFX" : "Open PFX", false);
-                    if (password == null) return;
+                    if (password == null) return null;
                 }
                 var file = await Task.Run(() => new CertificateFile(input, password, token, oids,
                     pfx && !import ? open.FileName : null), token);
@@ -464,10 +465,9 @@ namespace Certitude
                     loadedStore = null;
                     source.Text = "File: " + open.FileName + " · read only";
                     ApplyFilters();
-                    status.Text = pfx && preview.Any(row => row.HasPrivateKey) ?
+                    return pfx && preview.Any(row => row.HasPrivateKey) ?
                         "PFX opened in memory. Select a certificate with a private key and choose Export." :
                         "File opened for inspection.";
-                    return;
                 }
                 file.Dispose();
 
@@ -497,22 +497,22 @@ namespace Certitude
                     "\r\nPrivate key: " + row.HasPrivateKey + "; CA: " + row.IsCa));
                 panel.Children.Add(list);
                 dialog.Content = panel;
-                if (await dialog.ShowAsync() != true) return;
+                if (await dialog.ShowAsync() != true) return null;
 
                 // Import the reviewed bundle with the chosen key policy and show per-certificate results.
                 var canExport = allowExport.IsChecked == true;
                 var report = await Task.Run(() =>
                     CertificateUtilities.Import(input, password, target, name, canExport, token));
-                imported = true;
                 record(report);
                 Dialogs.Report(this, "Import results", report);
-                status.Text = "Import finished. Review individual results for failures or cancellation.";
+                return "Import finished. Review individual results for failures or cancellation.";
             });
 
             // A PFX can contain unencrypted key bags even when its integrity is password-protected.
-            try { await operation; }
+            bool completed;
+            try { completed = await operation; }
             finally { if (input != null) Array.Clear(input, 0, input.Length); }
-            if (imported) await Reload();
+            if (import && completed) await Reload();
         }
 
         private InventoryCertificate Selected()
@@ -561,28 +561,26 @@ namespace Certitude
             if (loadedStore == null)
                 throw new ArgumentException("Load a Windows store to test the installed private key.");
             if (!await Confirm("Test private key", "Sign and verify a random challenge using " + selected.Subject +
-                "? A hardware key provider may request its PIN.")) return;
+                "? A hardware key provider may request its PIN.")) return null;
             details.Text = await Task.Run(() => CertificateUtilities.WithCertificate(loadedLocation, loadedStore,
                 selected, false, (store, certificate) =>
                     CertificateUtilities.TestPrivateKey(certificate)), token);
-            status.Text = details.Text;
+            return details.Text;
         });
 
         private async Task EditName()
         {
             // Track whether a friendly-name change requires the inventory to reload.
-            var changed = false;
-            await Run("Editing certificate name…", async token =>
+            var changed = await Run("Editing certificate name…", async token =>
             {
                 // Edit the selected store certificate friendly name without changing its signed contents.
                 if (loadedStore == null) throw new ArgumentException("Load a Windows store first.");
                 var selected = Selected();
                 var name = await Dialogs.Prompt(this, "Edit Friendly Name", "Friendly Name", selected.FriendlyName);
-                if (name == null) return;
+                if (name == null) return null;
                 await Task.Run(() => CertificateUtilities.WithCertificate(loadedLocation, loadedStore,
                     selected, true, (store, certificate) => { certificate.FriendlyName = name; }), token);
-                changed = true;
-                status.Text = "Friendly name updated. The signed certificate is unchanged.";
+                return "Friendly name updated. The signed certificate is unchanged.";
             });
             if (changed) await Reload();
         }
@@ -590,8 +588,7 @@ namespace Certitude
         private async Task Transfer()
         {
             // Track completed transfers so the source inventory can be refreshed.
-            var changed = false;
-            await Run("Preparing certificate transfer…", async token =>
+            var changed = await Run("Preparing certificate transfer…", async token =>
             {
                 // Require selected store certificates and explain the copy or move consequences.
                 if (loadedStore == null) throw new ArgumentException("Load a Windows store first.");
@@ -621,17 +618,16 @@ namespace Certitude
                 Dialogs.Button(buttons, "_Continue", () => page.DialogResult = true);
                 Dialogs.Button(buttons, "_Cancel", page.Close);
                 page.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-                if (await page.ShowAsync() != true) return;
+                if (await page.ShowAsync() != true) return null;
 
                 // Execute the chosen transfer in the background and report individual outcomes.
                 var target = (string)destination.SelectedItem;
                 var move = mode.SelectedIndex == 1;
                 var report = await Task.Run(() => CertificateUtilities.Transfer(loadedLocation, loadedStore, target,
                     selected, move, token));
-                changed = true;
                 record(report);
                 Dialogs.Report(this, "Certificate Transfer Results", report);
-                status.Text = "Transfer finished. Review individual results for failures or cancellation.";
+                return "Transfer finished. Review individual results for failures or cancellation.";
             });
             if (changed) await Reload();
         }
@@ -639,8 +635,7 @@ namespace Certitude
         private async Task Remove()
         {
             // Track completed removal work so the displayed store can be reloaded.
-            var changed = false;
-            await Run("Removing selected certificates…", async token =>
+            var changed = await Run("Removing selected certificates…", async token =>
             {
                 // Confirm the selected store certificates and the scope of their removal.
                 if (loadedStore == null) throw new ArgumentException("Load a Windows store first.");
@@ -650,7 +645,7 @@ namespace Certitude
                     $"from {loadedLocation}\\{loadedStore}?\r\n" +
                     string.Join("\r\n", selected.Take(12).Select(row => row.Subject + " · " + row.Thumbprint)) +
                     "\r\nThis may break trust or service bindings. " +
-                    "It does not revoke certificates or delete their private keys.")) return;
+                    "It does not revoke certificates or delete their private keys.")) return null;
 
                 // Remove certificates independently while retaining failures and cancellation in the report.
                 var report = await Task.Run(() =>
@@ -673,10 +668,9 @@ namespace Certitude
                 });
 
                 // Present the completed removal report before refreshing the inventory.
-                changed = true;
                 record(report);
                 Dialogs.Report(this, "Removal results", report);
-                status.Text = "Removal finished; see individual results.";
+                return "Removal finished; see individual results.";
             });
             if (changed) await Reload();
         }
@@ -696,7 +690,7 @@ namespace Certitude
                 filter += "|PKCS #8 Key (PEM, Unencrypted)|*.key;*.pem|PKCS #8 Key (DER, Unencrypted)|*.p8;*.der" +
                     $"|{traditional} Key (PEM, Unencrypted)|*.key;*.pem|{traditional} Key (DER, Unencrypted)|*.der";
             var save = await FilePicker.ChooseSave(this, "certificate.cer", filter);
-            if (save == null) return;
+            if (save == null) return null;
             if (string.Equals(loadedFile?.PfxPath, save.FileName, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Choose a destination different from the open PFX file.");
             var format = (CertificateExportFormat)save.FilterIndex;
@@ -705,8 +699,7 @@ namespace Certitude
                 // Write the selected private key on a worker and release plaintext buffers before returning.
                 await Task.Run(() => CertificateFile.WritePrivateKey(fileKey, format, save.FileName,
                     save.Overwrite, token), token);
-                status.Text = "Exported the unencrypted private key to " + save.FileName;
-                return;
+                return "Exported the unencrypted private key to " + save.FileName;
             }
 
             // Export one password-protected identity or the selected public certificates.
@@ -714,7 +707,7 @@ namespace Certitude
             if (format == CertificateExportFormat.Pfx)
             {
                 var password = await Password("Protect the exported PFX", true);
-                if (password == null) return;
+                if (password == null) return null;
                 bytes = await Task.Run(() => fileKey?.Export(X509ContentType.Pfx, password) ??
                     CertificateUtilities.WithCertificate(loadedLocation, loadedStore, row, false,
                         (store, certificate) => certificate.Export(X509ContentType.Pfx, password)), token);
@@ -726,7 +719,7 @@ namespace Certitude
                 CertificateUtilities.WriteAtomic(save.FileName, bytes, save.Overwrite);
             }
             finally { if (format == CertificateExportFormat.Pfx) Array.Clear(bytes, 0, bytes.Length); }
-            status.Text = (format == CertificateExportFormat.Pfx ?
+            return (format == CertificateExportFormat.Pfx ?
                 "Exported the selected certificate and its private key to " : "Exported ") + save.FileName;
         });
 
@@ -863,7 +856,7 @@ namespace Certitude
                 revocation, seconds, hash, token, oids, direct), token);
             var report = tlsResult.Report;
             TimeDisplay.Text(tlsOutput, () => report.ToString());
-            status.Text = tlsResult.HandshakeCompleted ?
+            return tlsResult.HandshakeCompleted ?
                 (tlsResult.ExpectedCertificateMatches == false ? "TLS passed; expected certificate MISMATCH." :
                     "TLS validation passed." + (revocation ? "" : " Revocation was not checked.")) :
                 "TLS validation failed or the endpoint could not be reached. See the report.";
@@ -939,7 +932,7 @@ namespace Certitude
             var direct = directFetch.IsChecked == true;
             var result = await Task.Run(() => CertificateUtilities.FetchChain(url, folder, direct, token), token);
             fetchOutput.Text = result.Report;
-            status.Text = result.Summary;
+            return result.Summary;
         }, resolveNames: false);
 
         private void BuildEnrollment(string config)
@@ -1065,10 +1058,10 @@ namespace Certitude
             var options = Options();
             var inf = options.CreateInf();
             var save = await FilePicker.ChooseSave(this, "certificate.req", "Certificate request|*.req;*.csr");
-            if (save == null) return;
+            if (save == null) return null;
             if (!await Confirm("Create private key and CSR", "Create a new " + options.Algorithm + " key in the " +
                 (options.Machine ? "LOCAL MACHINE" : "CURRENT USER") + " context on " + Environment.MachineName +
-                "?\r\n\r\n" + inf)) return;
+                "?\r\n\r\n" + inf)) return null;
 
             // Keep the generated CSR path ready for submission and show the creation output.
             enrollmentResult = null;
@@ -1076,7 +1069,7 @@ namespace Certitude
             requestId.Clear();
             enrollmentOutput.Text = await Enrollment.CreateRequest(inf, save.FileName, save.Overwrite, token);
             requestPath.Text = save.FileName;
-            status.Text = "CSR created. The private key remains in Windows; submit the request when ready.";
+            return "CSR created. The private key remains in Windows; submit the request when ready.";
         });
 
         private Task SendRequest(bool retrieve) => Run(
@@ -1092,7 +1085,7 @@ namespace Certitude
             var bytes = retrieve ? null : await ReadInput(requestPath.Text, token);
             var templateName = retrieve ? "" : CsrOptions.ValidateTemplate(template.Text.Trim());
             if (!retrieve && !await Confirm("Submit request to AD CS", "CA: " + config + "\r\nRequest: " + requestPath.Text +
-                "\r\nTemplate: " + (templateName.Length == 0 ? "From request / CA policy" : templateName))) return;
+                "\r\nTemplate: " + (templateName.Length == 0 ? "From request / CA policy" : templateName))) return null;
 
             // Clear stale enrollment output and publish the complete CA response.
             enrollmentResult = null;
@@ -1102,7 +1095,7 @@ namespace Certitude
             enrollmentResult = response;
             enrollmentOutput.Text = enrollmentResult.Report;
             record(enrollmentResult.Report);
-            status.Text = "Request " + enrollmentResult.RequestId + ": " +
+            return "Request " + enrollmentResult.RequestId + ": " +
                 CaAdministration.RequestDisposition(enrollmentResult.Disposition);
         });
 
@@ -1124,7 +1117,7 @@ namespace Certitude
                 enrollmentOutput.Clear();
                 enrollmentOutput.Text = await Enrollment.RunCertReq("-accept -q " + context + " " +
                     ToolWindow.QuoteArgument(Path.GetFullPath(open.FileName)), token);
-                status.Text = "Response accepted. Reload the Personal store to inspect the certificate and key.";
+                return "Response accepted. Reload the Personal store to inspect the certificate and key.";
             });
         }
 

@@ -814,11 +814,13 @@ namespace Certitude
                     await Task.Run(() => source.ReadCertificate(row.RequestId, token), token);
                 token.ThrowIfCancellationRequested();
                 if (certificate == null) throw new InvalidOperationException("This request has no certificate.");
+                Record("Loaded certificate for request " + row.RequestId + ".");
                 if (windows) Dialogs.WindowsCertificate(this, certificate);
                 else if (validate)
                     new ValidationWindow(certificate, "Request " + row.RequestId + " — " + source.Configuration,
                         detail.Oids) { Owner = this }.Show();
-                else await Dialogs.ExportCertificate(this, certificate, row.RequestId + ".cer");
+                else if (await Dialogs.ExportCertificate(this, certificate, row.RequestId + ".cer") is string path)
+                    Record("Saved certificate to " + path);
             });
         }
 
