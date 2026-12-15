@@ -456,6 +456,22 @@ namespace Certitude
             ((TextBlock)Field(manager, "status")).Text = "Ready.";
             ((TabControl)Field(manager, "tabs")).SelectedIndex = 0;
 
+            // Editing the folder invalidates a selected file and any enumeration still in flight.
+            var open = new FilePicker { FileName = bundlePath, Filter = "Certificate Bundle|*.p7b" };
+            open.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            var files = (DataGrid)Field(open, "files");
+            var folder = (TextBox)Field(open, "folder");
+            WaitFor(() => files.ItemsSource != null);
+            files.SelectedItem = files.Items.Cast<object>().Single(item =>
+                (string)item.GetType().GetProperty("Path").GetValue(item) == bundlePath);
+            folder.Text = Path.GetDirectoryName(output);
+            Assert(files.Items.Count == 0 && ((TextBox)Field(open, "names")).Text.Length == 0,
+                "Editing the folder retained the previous file selection.");
+            var read = (Task)Call(open, "ReadFolder", output);
+            folder.Text = Path.GetDirectoryName(output);
+            Complete(read);
+            Assert(files.Items.Count == 0, "A stale folder read replaced the edited path's file list.");
+
             // Supply a save format and destination without triggering the initial folder scan.
             var picker = new FilePicker(save: true) { FileName = "certificate.cer" };
             SetField(picker, "patterns", new[] { "*.cer" });

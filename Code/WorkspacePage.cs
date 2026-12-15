@@ -223,9 +223,20 @@ namespace Certitude
             DockPanel.SetDock(header, Dock.Top);
             panel.Children.Add(header);
             header.Children.Add(folder);
+
+            // Invalidate both the visible selection and pending reads when the path is edited.
+            string selection = null;
+            folder.TextChanged += (sender, e) =>
+            {
+                generation++;
+                if (!save && names.Text == selection) names.Clear();
+                selection = null;
+                files.ItemsSource = null;
+                status.Text = "";
+            };
             Dialogs.Button(header, "_Up", async () =>
             {
-                try { await ReadFolder(Directory.GetParent(folder.Text)?.FullName ?? folder.Text); }
+                try { await ReadFolder(Directory.GetParent(FolderPath(folder.Text))?.FullName ?? folder.Text); }
                 catch (Exception error) { status.Text = CaAdministration.Error(error); }
             });
             Dialogs.Button(header, "_Go", async () => await ReadFolder(folder.Text));
@@ -239,7 +250,7 @@ namespace Certitude
                     if (string.IsNullOrWhiteSpace(name) || name is "." or ".." ||
                         name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                         throw new ArgumentException("Enter a folder name without path separators or invalid characters.");
-                    await ReadFolder(Directory.CreateDirectory(Path.Combine(folder.Text, name)).FullName);
+                    await ReadFolder(Directory.CreateDirectory(Path.Combine(FolderPath(folder.Text), name)).FullName);
                 }
                 catch (Exception error) { status.Text = CaAdministration.Error(error); }
             });
@@ -257,10 +268,7 @@ namespace Certitude
             panel.Children.Add(footer);
             var choices = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             if (foldersOnly)
-            {
-                folder.TextChanged += (sender, e) => { files.ItemsSource = null; status.Text = ""; };
                 Dialogs.Note(footer, "Select a folder or use the current path. Double-click to open a folder.");
-            }
             else
             {
                 footer.Children.Add(new TextBlock
@@ -293,7 +301,8 @@ namespace Certitude
             files.SelectionChanged += (sender, e) =>
             {
                 var selected = files.SelectedItems.Cast<FileChoice>().Where(item => !item.Directory).ToArray();
-                if (selected.Length > 0) names.Text = string.Join(Environment.NewLine, selected.Select(item => item.Name));
+                if (selected.Length > 0)
+                    names.Text = selection = string.Join(Environment.NewLine, selected.Select(item => item.Name));
             };
             files.MouseDoubleClick += async (sender, e) =>
             {
@@ -328,7 +337,7 @@ namespace Certitude
                 if (foldersOnly)
                 {
                     initialized = true;
-                    await ReadFolder(string.IsNullOrWhiteSpace(FileName) ? documents : FileName.Trim().Trim('"'));
+                    await ReadFolder(string.IsNullOrWhiteSpace(FileName) ? documents : FileName);
                     return;
                 }
                 var parts = Filter.Split('|');
@@ -347,16 +356,19 @@ namespace Certitude
             Closing += (sender, e) => generation++;
         }
 
+        private static string FolderPath(string path) =>
+            Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
+
         private async Task ReadFolder(string path)
         {
             // Give this folder request an identity so a later navigation can supersede its result.
             using var cursor = BusyCursor.Enter();
-            var request = ++generation;
+            var request = generation;
             try
             {
                 // Clear the old listing before enumerating matching entries off the UI thread.
-                path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(path));
-                folder.Text = path;
+                folder.Text = path = FolderPath(path);
+                request = ++generation;
                 files.ItemsSource = null;
                 status.Text = "Reading Folder…";
                 const int displayLimit = 5000;
@@ -372,7 +384,7 @@ namespace Certitude
                     }).OrderByDescending(item => item.Directory).ThenBy(item => item.Name).ToArray());
 
                 // Publish only the current request and cap the displayed list while allowing full-path entry.
-                if (request != generation || foldersOnly && folder.Text != path) return;
+                if (request != generation) return;
                 files.ItemsSource = rows.Take(displayLimit).ToArray();
                 status.Text = rows.Length > displayLimit ? "Showing 5,000 entries. Enter a full path to select " +
                     "another item." : rows.Length == 1 ? "1 Entry" : rows.Length + " Entries";
@@ -393,8 +405,7 @@ namespace Certitude
                 // Accept a highlighted child folder or the path itself, including a newly created folder.
                 if (foldersOnly)
                 {
-                    var path = (files.SelectedItem as FileChoice)?.Path ??
-                        Path.GetFullPath(Environment.ExpandEnvironmentVariables(folder.Text.Trim().Trim('"')));
+                    var path = (files.SelectedItem as FileChoice)?.Path ?? FolderPath(folder.Text);
                     if (!await Task.Run(() => Directory.Exists(path)))
                         throw new DirectoryNotFoundException("Select an existing folder.");
                     if (request != generation) return;
@@ -405,7 +416,9 @@ namespace Certitude
 
                 // Resolve typed names against the current folder and allow directory entries to navigate.
                 var paths = names.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(name => Path.GetFullPath(Path.Combine(folder.Text, name.Trim().Trim('"')))).ToArray();
+                    .Select(name => name.Trim().Trim('"'))
+                    .Select(name => Path.GetFullPath(Path.IsPathRooted(name) ? name :
+                        Path.Combine(FolderPath(folder.Text), name))).ToArray();
                 if (paths.Length == 0 || (!Multiselect && paths.Length != 1))
                     throw new ArgumentException("Enter a file path.");
                 var directory = await Task.Run(() => paths.Length == 1 && Directory.Exists(paths[0]));
