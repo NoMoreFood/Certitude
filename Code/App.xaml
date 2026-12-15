@@ -221,27 +221,6 @@ Licensed under GPLv3. See LICENSE.md.
     </Style>
     <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}" />
     <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{DynamicResource Ink}" /></Style>
-    <Style TargetType="DatePickerTextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="DatePickerTextBox">
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="1" Padding="{TemplateBinding Padding}">
-              <Grid>
-                <ScrollViewer x:Name="PART_ContentHost" />
-                <ContentControl x:Name="PART_Watermark" IsHitTestVisible="False" Foreground="{DynamicResource Muted}"
-                                VerticalAlignment="Center" Visibility="Collapsed" />
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="Text" Value="">
-                <Setter TargetName="PART_Watermark" Property="Visibility" Value="Visible" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
     <Style x:Key="CalendarCell" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -315,21 +294,6 @@ Licensed under GPLv3. See LICENSE.md.
       <Setter Property="CalendarItemStyle" Value="{StaticResource CalendarItemStyle}" />
       <Setter Property="CalendarDayButtonStyle" Value="{StaticResource CalendarDay}" />
       <Setter Property="CalendarButtonStyle" Value="{StaticResource CalendarMonth}" />
-    </Style>
-    <Style TargetType="DatePicker" BasedOn="{StaticResource InputStyle}">
-      <Setter Property="CalendarStyle" Value="{StaticResource CalendarStyle}" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="DatePicker">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="28" /></Grid.ColumnDefinitions>
-              <DatePickerTextBox x:Name="PART_TextBox" Focusable="True" />
-              <Button x:Name="PART_Button" Grid.Column="1" Content="▾" Margin="0" Padding="0" Focusable="False" />
-              <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" StaysOpen="False" />
-            </Grid>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
     </Style>
     <Style TargetType="local:DateTimePicker" BasedOn="{StaticResource {x:Type TextBox}}">
       <Setter Property="Template">
