@@ -29,10 +29,46 @@ namespace Certitude
             throw new InvalidOperationException(message);
         }
 
+        private static void CheckTransfers()
+        {
+            // Exercise Windows store operations without installing any certificates on the computer.
+            using var from = CertificateValidation.OpenMemoryStore();
+            using var to = CertificateValidation.OpenMemoryStore();
+            using var source = new X509Store(from.DangerousGetHandle());
+            using var target = new X509Store(to.DangerousGetHandle());
+            using var ca = new X509Certificate2(fixtures["ca"]);
+            using var leaf = new X509Certificate2(fixtures["sample"]);
+            source.Add(ca);
+            source.Add(leaf);
+            target.Add(ca);
+            var first = CertificateUtilities.Describe(ca);
+            var second = CertificateUtilities.Describe(leaf);
+
+            // Skip existing destinations, ignore repeated selections and move only the verified copy.
+            var report = CertificateUtilities.Transfer(source, target, [first, second, second], true, default);
+            var retained = source.Certificates;
+            var copied = target.Certificates;
+            try
+            {
+                Assert(retained.Count == 1 && retained[0].Thumbprint == first.Thumbprint && copied.Count == 2 &&
+                    copied.Cast<X509Certificate2>().Any(item => item.Thumbprint == second.Thumbprint) &&
+                    report.Contains("Already in the destination") && report.Contains(second.Thumbprint + ": Moved"),
+                    "A move lost an existing source or failed to copy the selected certificate. " + report);
+            }
+            finally
+            {
+                foreach (var item in retained) item.Dispose();
+                foreach (var item in copied) item.Dispose();
+            }
+            report = CertificateUtilities.Transfer(source, target, [second], false, default);
+            Assert(report.Contains("no longer in this store"), "A stale selection was copied. " + report);
+        }
+
         private static void CheckReleasePaths(string repository)
         {
             var output = Path.Combine(repository, "Build", "Temp", "CrlWorkflowChecks", "files");
             Directory.CreateDirectory(output);
+            CheckTransfers();
 
             // Public PEM inspection must consume the whole bundle and never accept a mislabeled key container.
             string Pem(string label, byte[] bytes) => "-----BEGIN " + label + "-----\r\n" +

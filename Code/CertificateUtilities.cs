@@ -335,76 +335,100 @@ namespace Certitude
             finally { foreach (var certificate in certificates) certificate.Dispose(); }
         }
 
-        public static void WithCertificate(StoreLocation location, string name, string thumbprint,
+        [DllImport("crypt32.dll", SetLastError = true)]
+        private static extern IntPtr CertFindCertificateInStore(IntPtr store, int encoding, int flags, int findType,
+            IntPtr certificate, IntPtr previous);
+        [DllImport("crypt32.dll")]
+        private static extern bool CertFreeCertificateContext(IntPtr certificate);
+        [DllImport("crypt32.dll", SetLastError = true)]
+        private static extern bool CertAddCertificateContextToStore(IntPtr store, IntPtr certificate,
+            int disposition, IntPtr context);
+
+        private static X509Certificate2 FindCertificate(X509Store store, X509Certificate2 expected)
+        {
+            // Resolve the live context directly so key associations and editable properties come from the store.
+            const int findExisting = 13 << 16, notFound = unchecked((int)0x80092004);
+            var context = CertFindCertificateInStore(store.StoreHandle, 1, 0, findExisting,
+                expected.Handle, IntPtr.Zero);
+            if (context == IntPtr.Zero)
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error != notFound) throw new Win32Exception(error);
+                throw new InvalidOperationException("The certificate is no longer in this store. Reload it.");
+            }
+
+            // X509Certificate2 owns a duplicate of the returned context.
+            try { return new X509Certificate2(context); }
+            finally { CertFreeCertificateContext(context); }
+        }
+
+        public static void WithCertificate(StoreLocation location, string name, InventoryCertificate row,
             bool writable, Action<X509Store, X509Certificate2> action) =>
-            WithCertificate(location, name, thumbprint, writable, (store, certificate) =>
+            WithCertificate(location, name, row, writable, (store, certificate) =>
             {
                 action(store, certificate);
                 return 0;
             });
 
-        public static T WithCertificate<T>(StoreLocation location, string name, string thumbprint,
+        public static T WithCertificate<T>(StoreLocation location, string name, InventoryCertificate row,
             bool writable, Func<X509Store, X509Certificate2, T> action)
         {
             // Open the requested store with only the access required by the operation.
             using var store = new X509Store(name, location);
             store.Open((writable ? OpenFlags.ReadWrite : OpenFlags.ReadOnly) | OpenFlags.OpenExistingOnly);
-            var certificates = store.Certificates;
-            try
-            {
-                // Resolve the certificate by thumbprint immediately before invoking the action.
-                var certificate = certificates.Cast<X509Certificate2>().FirstOrDefault(item =>
-                    string.Equals(item.Thumbprint, thumbprint, StringComparison.OrdinalIgnoreCase));
-                if (certificate == null)
-                    throw new InvalidOperationException("The certificate is no longer in this store. Reload it.");
-                return action(store, certificate);
-            }
-            finally { foreach (var certificate in certificates) certificate.Dispose(); }
+            using var selected = new X509Certificate2(row.Encoded);
+            using var certificate = FindCertificate(store, selected);
+            return action(store, certificate);
         }
 
         public static string Transfer(StoreLocation location, string source, string destination,
-            IEnumerable<string> thumbprints, bool move, CancellationToken token)
+            IEnumerable<InventoryCertificate> selected, bool move, CancellationToken token)
         {
-            // Require a distinct destination and prepare the certificate transfer report.
+            // Open both stores once for the batch and require a distinct destination.
             if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Choose a different destination store.");
+            using var origin = new X509Store(source, location);
             using var target = new X509Store(destination, location);
+            origin.Open((move ? OpenFlags.ReadWrite : OpenFlags.ReadOnly) | OpenFlags.OpenExistingOnly);
             target.Open(OpenFlags.ReadWrite | OpenFlags.OpenExistingOnly);
-            var report = new StringBuilder($"{location}\\{source} → {location}\\{destination}\r\n");
+            return $"{location}\\{source} → {location}\\{destination}\r\n" +
+                Transfer(origin, target, selected, move, token);
+        }
 
+        internal static string Transfer(X509Store source, X509Store target, IEnumerable<InventoryCertificate> selected,
+            bool move, CancellationToken token)
+        {
             // Process each distinct certificate independently while honoring cancellation.
-            foreach (var thumbprint in thumbprints.Distinct(StringComparer.OrdinalIgnoreCase))
+            var report = new StringBuilder();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in selected)
             {
                 if (token.IsCancellationRequested)
                 { report.AppendLine("Cancelled; remaining certificates were not attempted."); break; }
+                if (!seen.Add(row.Thumbprint)) continue;
                 try
                 {
-                    WithCertificate(location, source, thumbprint, move, (store, certificate) =>
+                    // Reject duplicates atomically, including certificates added by another writer.
+                    using var expected = new X509Certificate2(row.Encoded);
+                    using var certificate = FindCertificate(source, expected);
+                    const int addNew = 1, alreadyExists = unchecked((int)0x80092005);
+                    if (!CertAddCertificateContextToStore(target.StoreHandle, certificate.Handle, addNew, IntPtr.Zero))
                     {
-                        // Keep the source when the certificate already exists in the destination.
-                        var existing = target.Certificates;
-                        try
-                        {
-                            if (existing.Cast<X509Certificate2>().Any(item => item.Thumbprint == certificate.Thumbprint))
-                                throw new InvalidOperationException("Already in the destination; source retained.");
-                        }
-                        finally { foreach (var item in existing) item.Dispose(); }
+                        var error = Marshal.GetLastWin32Error();
+                        if (error != alreadyExists) throw new Win32Exception(error);
+                        throw new InvalidOperationException("Already in the destination; source retained.");
+                    }
 
-                        // Verify that the copied certificate retains its private-key association.
-                        target.Add(certificate);
-                        WithCertificate(location, destination, thumbprint, false, (destinationStore, copied) =>
-                        {
-                            if (certificate.HasPrivateKey && !copied.HasPrivateKey)
-                                throw new InvalidOperationException("Private key association was not retained; source retained.");
-                        });
-
-                        // Remove the source only after the destination copy has been verified.
-                        if (move) store.Remove(certificate);
-                    });
-                    report.AppendLine(thumbprint + (move ? ": Moved" : ": Copied"));
+                    // Remove the source only after verifying the live destination and its key association.
+                    using var copied = FindCertificate(target, expected);
+                    if (certificate.HasPrivateKey && !copied.HasPrivateKey)
+                        throw new InvalidOperationException(
+                            "Private key association was not retained; source retained.");
+                    if (move) source.Remove(certificate);
+                    report.AppendLine(row.Thumbprint + (move ? ": Moved" : ": Copied"));
                 }
                 catch (Exception error)
-                { report.AppendLine(thumbprint + ": FAILED — " + CaAdministration.Error(error)); }
+                { report.AppendLine(row.Thumbprint + ": FAILED — " + CaAdministration.Error(error)); }
             }
             return report.ToString();
         }

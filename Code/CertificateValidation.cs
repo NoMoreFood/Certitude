@@ -78,8 +78,7 @@ namespace Certitude
             var inputs = new List<KeyValuePair<string, byte[]>>();
             var notes = new StringBuilder();
             using var certificate = new X509Certificate2(encoded);
-            using var store = CertOpenStore(new IntPtr(2), 0, IntPtr.Zero, 0, IntPtr.Zero);
-            if (store.IsInvalid) throw NativeError();
+            using var store = OpenMemoryStore();
             try
             {
                 // Load only public issuer certificates or chains into the validation context.
@@ -462,9 +461,8 @@ namespace Certitude
             bool requireAgentUsage)
         {
             // Use the authenticated CA certificates as exclusive trust anchors without installing them in Windows.
-            using var roots = CertOpenStore(new IntPtr(2), 0, IntPtr.Zero, 0, IntPtr.Zero);
-            using var extra = CertOpenStore(new IntPtr(2), 0, IntPtr.Zero, 0, IntPtr.Zero);
-            if (roots.IsInvalid || extra.IsInvalid) throw NativeError();
+            using var roots = OpenMemoryStore();
+            using var extra = OpenMemoryStore();
             foreach (var cert in anchors)
                 if (!CertAddCertificateContextToStore(roots, cert.Handle, 4, IntPtr.Zero)) throw NativeError();
             foreach (var cert in supplied)
@@ -691,7 +689,15 @@ namespace Certitude
             public void Dispose() => Marshal.FreeHGlobal(Pointer);
         }
 
-        private sealed class SafeStore : SafeHandleZeroOrMinusOneIsInvalid
+        internal static SafeStore OpenMemoryStore()
+        {
+            // Keep additional certificates and CRLs isolated from persistent Windows stores.
+            var store = CertOpenStore(new IntPtr(2), 0, IntPtr.Zero, 0, IntPtr.Zero);
+            if (store.IsInvalid) throw NativeError();
+            return store;
+        }
+
+        internal sealed class SafeStore : SafeHandleZeroOrMinusOneIsInvalid
         {
             public SafeStore() : base(true) { }
             protected override bool ReleaseHandle() => CertCloseStore(handle, 0);

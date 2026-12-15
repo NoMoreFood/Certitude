@@ -536,7 +536,7 @@ namespace Certitude
                 // Use the live store certificate when available so the viewer sees its key association.
                 var certificate = Selected();
                 if (loadedStore == null) { Dialogs.WindowsCertificate(this, certificate.Encoded); return; }
-                CertificateUtilities.WithCertificate(loadedLocation, loadedStore, certificate.Thumbprint, false,
+                CertificateUtilities.WithCertificate(loadedLocation, loadedStore, certificate, false,
                     (store, value) => Dialogs.WindowsCertificate(this, value));
             }
             catch (Exception error) { status.Text = CaAdministration.Error(error); }
@@ -558,7 +558,7 @@ namespace Certitude
             if (!await Confirm("Test private key", "Sign and verify a random challenge using " + selected.Subject +
                 "? A hardware key provider may request its PIN.")) return;
             details.Text = await Task.Run(() => CertificateUtilities.WithCertificate(loadedLocation, loadedStore,
-                selected.Thumbprint, false, (store, certificate) =>
+                selected, false, (store, certificate) =>
                     CertificateUtilities.TestPrivateKey(certificate)), token);
             status.Text = details.Text;
         });
@@ -575,7 +575,7 @@ namespace Certitude
                 var name = await Dialogs.Prompt(this, "Edit Friendly Name", "Friendly Name", selected.FriendlyName);
                 if (name == null) return;
                 await Task.Run(() => CertificateUtilities.WithCertificate(loadedLocation, loadedStore,
-                    selected.Thumbprint, true, (store, certificate) => { certificate.FriendlyName = name; }), token);
+                    selected, true, (store, certificate) => { certificate.FriendlyName = name; }), token);
                 changed = true;
                 status.Text = "Friendly name updated. The signed certificate is unchanged.";
             });
@@ -622,7 +622,7 @@ namespace Certitude
                 var target = (string)destination.SelectedItem;
                 var move = mode.SelectedIndex == 1;
                 var report = await Task.Run(() => CertificateUtilities.Transfer(loadedLocation, loadedStore, target,
-                    selected.Select(row => row.Thumbprint), move, token));
+                    selected, move, token));
                 changed = true;
                 record(report);
                 Dialogs.Report(this, "Certificate Transfer Results", report);
@@ -657,7 +657,7 @@ namespace Certitude
                         { text.AppendLine("Cancelled; remaining certificates were not attempted."); break; }
                         try
                         {
-                            CertificateUtilities.WithCertificate(loadedLocation, loadedStore, row.Thumbprint, true,
+                            CertificateUtilities.WithCertificate(loadedLocation, loadedStore, row, true,
                                 (store, certificate) => store.Remove(certificate));
                             text.AppendLine(row.Thumbprint + ": Removed");
                         }
@@ -711,7 +711,7 @@ namespace Certitude
                 var password = await Password("Protect the exported PFX", true);
                 if (password == null) return;
                 bytes = await Task.Run(() => fileKey?.Export(X509ContentType.Pfx, password) ??
-                    CertificateUtilities.WithCertificate(loadedLocation, loadedStore, row.Thumbprint, false,
+                    CertificateUtilities.WithCertificate(loadedLocation, loadedStore, row, false,
                         (store, certificate) => certificate.Export(X509ContentType.Pfx, password)), token);
             }
             else bytes = CertificateUtilities.ExportPublic(selected.Select(row => row.Encoded), save.FilterIndex - 1);
