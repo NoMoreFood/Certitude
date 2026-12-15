@@ -177,8 +177,9 @@ namespace Certitude
             selected ??= (grid.SelectedItem as PublishedArtifact)?.Key;
             var text = search.Text.Trim();
             var rows = snapshot.Artifacts.Where(row => new[] { row.Subject, row.Issuer, row.Thumbprint,
-                row.Status, row.Object.Name, row.Object.DistinguishedName, row.PairSide, row.Number }.Any(value =>
-                    value.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
+                row.Certificate?.Sha256, row.Status, row.Object.Name, row.Object.DistinguishedName,
+                row.PairSide, row.Number }.Any(value =>
+                    value?.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
 
             // Publish filtered rows with object counts and OID resolution status.
             grid.ItemsSource = rows;

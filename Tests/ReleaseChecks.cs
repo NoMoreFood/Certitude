@@ -415,7 +415,22 @@ namespace Certitude
             ((TextBox)Field(picker, "names")).Text = "certificate.cer";
 
             // Render the local workspaces without showing a window or contacting external services.
+            // A cross-certificate pair has one directory value but two independently searchable certificates.
             var published = new PublishedPage();
+            var cross = PublishedDirectory.Describe(PublishedDirectory.Stores.Single(store => store.Id == "CrossCA"),
+                new PublishedObject { Name = "Test", DistinguishedName = "CN=Test" },
+                PublishedDirectory.EncodePair(fixtures["ca"], fixtures["sample"]), OidNames.Windows);
+            var snapshot = (PublishedSnapshot)Field(published, "snapshot");
+            snapshot.Artifacts.AddRange(cross);
+            var find = (TextBox)Field(published, "search");
+            foreach (var member in cross)
+            {
+                find.Text = member.Certificate.Sha256.ToLowerInvariant();
+                Assert(((DataGrid)Field(published, "grid")).Items.Cast<PublishedArtifact>().Single() == member,
+                    "SHA-256 search did not identify the correct cross-certificate.");
+            }
+            snapshot.Artifacts.Clear();
+            find.Clear();
             var policies = new OidManagerPage();
             var pages = new (string Name, WorkspacePage Page)[]
             {
