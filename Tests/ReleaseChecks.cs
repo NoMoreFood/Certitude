@@ -431,6 +431,23 @@ namespace Certitude
             }
             snapshot.Artifacts.Clear();
             find.Clear();
+            // Time-zone changes can remove results from both the comparison and its CSV export.
+            var comparison = new ComparisonPage();
+            var basis = ComparisonSource.Encoded(fixtures["ca"], "Test");
+            Complete(comparison.Load(0, basis));
+            Complete(comparison.Load(1, basis));
+            ((CheckBox)Field(comparison, "differences")).IsChecked = false;
+            var previousUtc = TimeDisplay.Current.UseUtc;
+            TimeDisplay.Current.UseUtc = true;
+            ((TextBox)Field(comparison, "search")).Text = " UTC";
+            var compared = (DataGrid)Field(comparison, "grid");
+            Assert(compared.Items.Count > 0, "Comparison omitted UTC date matches.");
+            TimeDisplay.Current.UseUtc = false;
+            comparison.RefreshTimes(true);
+            Assert(compared.Items.Count == 0 && !((Button)Field(comparison, "export")).IsEnabled,
+                "Comparison retained UTC matches after switching to local time.");
+            TimeDisplay.Current.UseUtc = previousUtc;
+
             var policies = new OidManagerPage();
             var pages = new (string Name, WorkspacePage Page)[]
             {

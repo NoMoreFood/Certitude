@@ -146,8 +146,14 @@ namespace Certitude
                 status.Text = "Waiting For The Current Read To Finish…";
                 e.Cancel = true;
             };
-            TimeChanged += previousUtc => { grid.Items.Refresh(); Preview(); };
-            Loaded += (sender, e) => { grid.Items.Refresh(); Preview(); };
+            // Time text participates in filtering even when the zone changes on another page.
+            void RefreshTimesAndFilter()
+            {
+                if (rows.Length > 0 && search.Text.Trim().Length > 0) Filter();
+                else { grid.Items.Refresh(); Preview(); }
+            }
+            TimeChanged += previousUtc => RefreshTimesAndFilter();
+            Loaded += (sender, e) => RefreshTimesAndFilter();
             Rebuild();
         }
 
@@ -216,9 +222,11 @@ namespace Certitude
                 (encoding.IsChecked == true || row.Group != "Encoding") && (text.Length == 0 || new[]
                     { row.Group, row.Property, row.Result, row.Basis, row.Compared }.Any(value =>
                         value.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0))).ToArray();
+            var selected = grid.SelectedItem;
             grid.ItemsSource = visible;
-            preview.Clear();
-            export.IsEnabled = rows.Length > 0;
+            grid.SelectedItem = selected;
+            Preview();
+            export.IsEnabled = visible.Length > 0;
             cancel.IsEnabled = cancellation != null;
             status.Text = documents.Any(document => document == null) ? "Choose A Basis And A Comparison Source." :
                 $"{rows.Count(row => row.Different && row.Group != "Encoding"):N0} Different Fields · " +
