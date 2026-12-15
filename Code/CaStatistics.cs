@@ -520,7 +520,7 @@ namespace Certitude
 
         internal static void Add(List<DetailValue> values, string name, object value) =>
             values.Add(new DetailValue { Name = name, Value = value == null ? "Not Recorded" : CertificateStore.Format(value),
-                Time = value is DateTime date ? TimeDisplay.Utc(date) : (DateTime?)null, Report = value as TimeReport });
+                Time = value is DateTime date ? TimeDisplay.Utc(date) : null, Report = value as TimeReport });
 
         internal static string Size(long bytes) => bytes >= 1073741824 ?
             $"{bytes / 1073741824.0:N2} GiB ({bytes:N0} Bytes)" :

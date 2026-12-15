@@ -143,7 +143,7 @@ namespace Certitude
         internal SearchProgress Progress { get; set; }
 
         public int? ExactId => Field == "RequestID" && Match == SearchMatch.Exact && Value.Length > 0 ?
-            (int?)int.Parse(Value) : null;
+            int.Parse(Value) : null;
         internal bool UsesIndexedFields => Match == SearchMatch.Exact && Value.Length > 0 && Fields.Length > 1 &&
             Fields.All(name => name is "CommonName" or "RequesterName" or "CertificateTemplate" or
                 "SerialNumber" or "RequestID" or "Configuration");
@@ -979,7 +979,7 @@ namespace Certitude
                         if (NormalizeColumn(name) == "RawRequest" && value is string request && request.Length > 0)
                             details.Request = Convert.FromBase64String(request);
                         details.Values.Add(new DetailValue { Name = name, Value = Format(value),
-                            Time = value is DateTime date ? TimeDisplay.Utc(date) : (DateTime?)null });
+                            Time = value is DateTime date ? TimeDisplay.Utc(date) : null });
                         if (NormalizeColumn(name) == "CertificateTemplate")
                             details.Values.Add(new DetailValue { Name = "Resolved Certificate Template",
                                 Value = names.Template(Format(value)).Label });
@@ -1175,7 +1175,7 @@ namespace Certitude
                     if (before != null && StringComparer.OrdinalIgnoreCase.Compare(
                         source.Configuration, before.Configuration) > 0)
                         bound = direction == ListSortDirection.Ascending ? before.RequestId - 1 :
-                            before.RequestId == int.MaxValue ? null : (int?)(before.RequestId + 1);
+                            before.RequestId == int.MaxValue ? null : before.RequestId + 1;
 
                     // Tag returned records with their origin for later details and actions.
                     var cursor = bound.HasValue ? new CertificateRow { RequestId = bound.Value } : null;

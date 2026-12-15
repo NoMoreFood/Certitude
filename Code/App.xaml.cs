@@ -94,7 +94,7 @@ namespace Certitude
 
         internal static void Label(DependencyObject target, DependencyProperty property, string caption) =>
             BindingOperations.SetBinding(target, property,
-                Binding(source: (Func<string>)(() => caption.Replace("UTC", Current.Zone))));
+                Binding(source: () => caption.Replace("UTC", Current.Zone)));
 
         internal static void Input(WorkspacePage page, TextBox box, string format = "yyyy-MM-dd HH:mm:ss",
             ComboBox type = null)
@@ -154,7 +154,7 @@ namespace Certitude
         public TimeReport Append(TimeReport text) { parts.AddRange(text.parts); return this; }
         public TimeReport AppendTime(DateTime? date)
         {
-            parts.Add(date.HasValue ? (object)date.Value : "Not recorded"); return this;
+            parts.Add(date.HasValue ? date.Value : "Not recorded"); return this;
         }
         public TimeReport AppendLine(string text = "") => Append(text).Append(Environment.NewLine);
         public TimeReport AppendLine(TimeReport text) => Append(text).Append(Environment.NewLine);

@@ -270,8 +270,9 @@ namespace Certitude
             foreach (var ordered in new[] { false, true })
             {
                 merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });
-                Reject<InvalidOperationException>(() => merged.ReadRows(query, null, CancellationToken.None, ordered)
-                    .ToArray(), "A failed producer was not surfaced by the merged query.");
+                Reject<InvalidOperationException>(() =>
+                    _ = merged.ReadRows(query, null, CancellationToken.None, ordered).ToArray(),
+                    "A failed producer was not surfaced by the merged query.");
                 source.FailAfter = noFailure;
                 merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });
                 Assert(merged.ReadRows(query, null, CancellationToken.None, ordered).Take(1).Count() == 1,
@@ -667,7 +668,7 @@ namespace Certitude
             Call(window, "ExportClick", null, null);
             ChooseOutput(window, concurrent, 1);
             WaitFor(() => File.Exists(concurrent) && !(bool)Field(window, "busy"));
-            Assert(File.ReadAllText(concurrent) == "Other writer" && !Directory.GetFiles(output, "*.tmp").Any(),
+            Assert(File.ReadAllText(concurrent) == "Other writer" && Directory.GetFiles(output, "*.tmp").Length == 0,
                 "The browser replaced an unconfirmed file or left temporary output.");
             File.Delete(concurrent);
             window.StatusText.Text = "Sample Data · 18 Issued Certificates · No Live CA Connection";

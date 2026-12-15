@@ -157,7 +157,7 @@ namespace Certitude
             var tag = Convert.ToString(((ListBoxItem)Views.SelectedItem).Tag);
             var spec = new QuerySpec
             {
-                Disposition = tag.Length == 0 ? null : (int?)int.Parse(tag),
+                Disposition = tag.Length == 0 ? null : int.Parse(tag),
                 Fields = ReadSearchFields(),
                 Value = SearchBox.Text.Trim(),
                 Match = (SearchMatch)MatchMode.SelectedIndex,
@@ -303,7 +303,7 @@ namespace Certitude
                     Certificates.Items.SortDescriptions.Clear();
                     Certificates.ItemsSource = page.Rows;
                     foreach (var column in Certificates.Columns)
-                        column.SortDirection = column.SortMemberPath == field ? direction : (ListSortDirection?)null;
+                        column.SortDirection = column.SortMemberPath == field ? direction : null;
 
                     // Show the applied view, empty state, and scope of the completed search.
                     ViewTitle.Text = spec.Disposition.HasValue ?
@@ -520,7 +520,7 @@ namespace Certitude
             WithoutFiltering(() =>
             {
                 Views.SelectedIndex = 0;
-                expiryDays = days >= 0 ? days : (int?)null;
+                expiryDays = days >= 0 ? days : null;
                 ExpiresFrom.Text = ExpiresBefore.Text = "";
             });
 

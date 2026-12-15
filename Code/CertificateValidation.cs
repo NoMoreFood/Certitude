@@ -389,7 +389,7 @@ namespace Certitude
                 .Where(item => SameName(item.SubjectName.RawData, issuer.RawData)).ToArray();
             var signer = signers.FirstOrDefault(item => CryptVerifyCertificateSignatureEx(IntPtr.Zero, 1, 3,
                 crl.DangerousGetHandle(), 2, item.Handle, 0, IntPtr.Zero));
-            result.SignatureValid = signers.Length == 0 ? (bool?)null : signer != null;
+            result.SignatureValid = signers.Length == 0 ? null : signer != null;
             text.AppendLine("  Signature: " + (result.SignatureValid == true ? "Verified" :
                 result.SignatureValid == false ? "INVALID" : "Unknown — CRL signer certificate not available"));
             if (signer != null)

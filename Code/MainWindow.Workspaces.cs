@@ -171,8 +171,7 @@ namespace Certitude
                 if (autoAuthorityColumn) AuthorityColumn.Visibility = view.Configuration == CaDirectory.AllAuthorities ?
                     Visibility.Visible : Visibility.Collapsed;
                 foreach (var column in Certificates.Columns)
-                    column.SortDirection = column.SortMemberPath == sortField ? sortDirection :
-                        (System.ComponentModel.ListSortDirection?)null;
+                    column.SortDirection = column.SortMemberPath == sortField ? sortDirection : null;
                 ViewTitle.Text = Convert.ToString(((ListBoxItem)Views.SelectedItem).Content);
             });
         }
