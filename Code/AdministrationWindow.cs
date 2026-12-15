@@ -381,7 +381,7 @@ namespace Certitude
                 var save = await FilePicker.ChooseSave(this, delta ? "delta.crl" : "base.crl", "CRL|*.crl");
                 if (save == null) return;
                 await Task.Run(() => CertificateUtilities.WriteAtomic(save.FileName,
-                    CaAdministration.ReadCrl(config, delta, number)));
+                    CaAdministration.ReadCrl(config, delta, number), save.Overwrite));
                 Done("CRL saved to " + save.FileName);
             });
             Dialogs.Note(panel, "Use Certificate / CRL check to validate a certificate against published or local CRLs. " +

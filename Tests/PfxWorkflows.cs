@@ -55,9 +55,7 @@ namespace Certitude
                 WaitFor(() => window.ActivePage is FilePicker);
                 var picker = (FilePicker)window.ActivePage;
                 Assert(picker.Filter.Split('|').Length / 2 >= (int)format, "The expected export format is missing.");
-                picker.FilterIndex = (int)format;
-                picker.FileName = path;
-                picker.DialogResult = accept;
+                ChooseOutput(window, path, (int)format, accept);
                 return operation;
             }
 

@@ -458,7 +458,14 @@ namespace Certitude
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool MoveFileEx(string source, string destination, uint flags);
 
-        public static void WriteAtomic(string path, byte[] bytes, bool privateKey = false)
+        public static void PublishFile(string temporary, string path, bool overwrite)
+        {
+            // An unconfirmed destination must still be absent when the file is published.
+            if (overwrite && File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+
+        public static void WriteAtomic(string path, byte[] bytes, bool overwrite = false, bool privateKey = false)
         {
             // Write beside the destination and replace it only after the complete file is ready.
             var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -478,18 +485,17 @@ namespace Certitude
                         FileShare.None, 1, FileOptions.None, security))
                         stream.Write(bytes, 0, bytes.Length);
                     const uint replaceExisting = 1;
-                    if (!MoveFileEx(temporary, path, replaceExisting))
+                    if (!MoveFileEx(temporary, path, overwrite ? replaceExisting : 0))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
                     return;
                 }
                 File.WriteAllBytes(temporary, bytes);
-                if (File.Exists(path)) File.Replace(temporary, path, null);
-                else File.Move(temporary, path);
+                PublishFile(temporary, path, overwrite);
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
 
-        public static void ExportInventory(IEnumerable<InventoryCertificate> rows, string path)
+        public static void ExportInventory(IEnumerable<InventoryCertificate> rows, string path, bool overwrite)
         {
             // Serialize the inventory fields with CSV escaping and a UTF-8 signature.
             var utc = TimeDisplay.Current.UseUtc;
@@ -503,7 +509,7 @@ namespace Certitude
                     row.HasPrivateKey.ToString(), row.IsCa.ToString(), row.Algorithm, row.KeyBits.ToString(),
                     row.Signature, row.AlternativeNames, row.Purposes, row.Findings }.Select(CertificateStore.Csv)));
             WriteAtomic(path, new UTF8Encoding(true).GetPreamble()
-                .Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray());
+                .Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray(), overwrite);
         }
 
         public static string NormalizeHost(string value, bool wildcard = false)

@@ -157,7 +157,7 @@ namespace Certitude
             var original = Encoding.UTF8.GetBytes("Existing export");
             File.WriteAllBytes(path, original);
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-                Reject<IOException>(() => CertificateUtilities.WriteAtomic(path, fixtures["ca"]),
+                Reject<IOException>(() => CertificateUtilities.WriteAtomic(path, fixtures["ca"], overwrite: true),
                     "Replacement of a locked destination unexpectedly succeeded.");
             Assert(File.ReadAllBytes(path).SequenceEqual(original) && Directory.GetFiles(output, "*.tmp").Length == 0,
                 "A failed atomic write damaged the destination or left temporary files.");
@@ -172,19 +172,21 @@ namespace Certitude
             var source = new FixtureStore(targets[0], rows) { FailAfter = partialRead };
             var query = new QuerySpec { PageSize = 17 };
             var columns = new[] { "RequestID", "CommonName" };
-            Reject<IOException>(() => source.Export(query, path, CancellationToken.None, null, columns),
+            Reject<IOException>(() => source.Export(query, path, CancellationToken.None, null, columns,
+                overwrite: true),
                 "A failed CA scan was published as a successful export.");
             Assert(File.ReadAllBytes(path).SequenceEqual(original), "A failed export replaced the destination.");
             source.FailAfter = noFailure;
             using (var cancellation = new CancellationTokenSource())
             {
                 source.AfterRow = count => { if (count == 600) cancellation.Cancel(); };
-                Reject<OperationCanceledException>(() => source.Export(query, path, cancellation.Token, null, columns),
+                Reject<OperationCanceledException>(() => source.Export(query, path, cancellation.Token, null,
+                    columns, overwrite: true),
                     "A cancelled export was published.");
                 Assert(File.ReadAllBytes(path).SequenceEqual(original), "Cancellation replaced the previous export.");
             }
             source.AfterRow = null;
-            Assert(source.Export(query, path, CancellationToken.None, null, columns) == rows.Length,
+            Assert(source.Export(query, path, CancellationToken.None, null, columns, overwrite: true) == rows.Length,
                 "Export incorrectly stopped at the browser page size.");
             var csv = File.ReadAllText(path);
             Assert(csv.Contains("\"'=SUM(1,2)\"") && csv.Contains("\"service\"\"2,example\""),
@@ -198,7 +200,8 @@ namespace Certitude
             // A producer that fails after emitting rows must abort the merged result and unblock its peers.
             source.FailAfter = partialRead;
             var merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });
-            Reject<InvalidOperationException>(() => merged.Export(query, path, CancellationToken.None, null, columns),
+            Reject<InvalidOperationException>(() => merged.Export(query, path, CancellationToken.None, null,
+                columns, overwrite: true),
                 "A partial multi-CA export was accepted as complete.");
             Assert(File.ReadAllBytes(path).SequenceEqual(completed),
                 "A partial multi-CA export replaced the destination.");
@@ -259,11 +262,29 @@ namespace Certitude
                 .Select(id => new CertificateRow { RequestId = id, Disposition = 20, CommonName = "server-" + id })
                 .ToArray());
             var watch = Stopwatch.StartNew();
-            Assert(source.Export(query, Path.Combine(output, "large.csv"), CancellationToken.None, null, columns) ==
-                rowCount, "The large export lost rows.");
+            Assert(source.Export(query, Path.Combine(output, "large.csv"), CancellationToken.None, null, columns,
+                overwrite: true) == rowCount, "The large export lost rows.");
             Console.WriteLine($"100,000-row CSV export: {watch.Elapsed.TotalMilliseconds:N0} ms.");
             Console.WriteLine("Encoded artifacts, PEM bundles, atomic output, CSV, cancellation, " +
                 "multi-CA paging and workspace checks passed.");
+        }
+
+        private static void ChooseOutput(MainWindow window, string path, int format, bool accept = true)
+        {
+            // Drive the save picker through its real file check and replacement prompt.
+            var picker = (FilePicker)window.ActivePage;
+            picker.FileName = path;
+            picker.FilterIndex = format;
+            picker.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            WaitFor(() => ((DataGrid)Field(picker, "files")).ItemsSource != null);
+            var selection = (Task)Call(picker, "Accept");
+            WaitFor(() => selection.IsCompleted || window.ActivePage != picker);
+            if (window.ActivePage?.Title == "Replace File")
+                Click(window.ActivePage, accept ? "_Continue" : "_Cancel");
+            Complete(selection);
+            if (!accept) picker.Close();
+            Assert(picker.FileName == path && picker.FilterIndex == format && window.ActivePage != picker,
+                "The picker did not complete the requested selection.");
         }
 
         private static void CheckReleaseViews(MainWindow window, string output)
@@ -276,10 +297,7 @@ namespace Certitude
             foreach (var accept in new[] { false, true })
             {
                 var export = Dialogs.ExportCertificate(window, fixtures["ca"], "certificate.cer");
-                var save = (FilePicker)window.ActivePage;
-                save.FileName = exportPath;
-                save.FilterIndex = 2;
-                save.DialogResult = accept;
+                ChooseOutput(window, exportPath, 2, accept);
                 Complete(export);
                 Assert(accept ? File.ReadAllText(exportPath).StartsWith("-----BEGIN CERTIFICATE-----") &&
                     CertificateValidation.ReadCertificate(exportPath).SequenceEqual(fixtures["ca"]) :
@@ -451,12 +469,22 @@ namespace Certitude
                 NotBefore = DateTime.UtcNow.Date.AddDays(-id), NotAfter = DateTime.UtcNow.Date.AddDays(365 - id),
                 SerialNumber = "120000" + id.ToString("X4")
             }).ToArray();
-            SetField(window, "store", new FixtureStore(configuration, browserRows));
+            var browser = new FixtureStore(configuration, browserRows);
+            SetField(window, "store", browser);
             window.ConfigurationBox.Text = window.TargetText.Text = configuration;
             Complete((Task)Call(window, "LoadPage", new QuerySpec { Match = SearchMatch.Contains }, null, 0, true));
             Assert(window.Certificates.Items.Count == browserRows.Length && window.ExportButton.IsEnabled &&
                 window.ResultsLoading.Visibility == Visibility.Collapsed,
                 "The browser did not publish its completed page or clear loading state.");
+            // A second writer can create the destination after the picker accepts a new file.
+            var concurrent = Path.Combine(output, Guid.NewGuid() + ".csv");
+            browser.AfterRow = count => { if (count == 1) File.WriteAllText(concurrent, "Other writer"); };
+            Call(window, "ExportClick", null, null);
+            ChooseOutput(window, concurrent, 1);
+            WaitFor(() => File.Exists(concurrent) && !(bool)Field(window, "busy"));
+            Assert(File.ReadAllText(concurrent) == "Other writer" && !Directory.GetFiles(output, "*.tmp").Any(),
+                "The browser replaced an unconfirmed file or left temporary output.");
+            File.Delete(concurrent);
             window.StatusText.Text = "Sample Data · 18 Issued Certificates · No Live CA Connection";
             window.SearchHint.Text = "Search And Sorting Cover All Matching Records";
             Render(window, Path.Combine(output, "browser-dark.png"), 1, 1280, 800);

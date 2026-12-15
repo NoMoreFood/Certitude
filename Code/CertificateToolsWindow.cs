@@ -220,7 +220,9 @@ namespace Certitude
                 var save = await FilePicker.ChooseSave(this, "certificate-inventory.csv", "CSV|*.csv");
                 if (save != null)
                 {
-                    CertificateUtilities.ExportInventory(inventory.Items.Cast<InventoryCertificate>(), save.FileName);
+                    var visible = inventory.Items.Cast<InventoryCertificate>().ToArray();
+                    await Task.Run(() => CertificateUtilities.ExportInventory(visible, save.FileName, save.Overwrite),
+                        token);
                     status.Text = "Exported the filtered inventory.";
                 }
             })).Tag = "CSV";
@@ -693,7 +695,8 @@ namespace Certitude
             if (format >= CertificateExportFormat.Pkcs8Pem)
             {
                 // Write the selected private key on a worker and release plaintext buffers before returning.
-                await Task.Run(() => CertificateFile.WritePrivateKey(fileKey, format, save.FileName, token), token);
+                await Task.Run(() => CertificateFile.WritePrivateKey(fileKey, format, save.FileName,
+                    save.Overwrite, token), token);
                 status.Text = "Exported the unencrypted private key to " + save.FileName;
                 return;
             }
@@ -712,7 +715,7 @@ namespace Certitude
             try
             {
                 token.ThrowIfCancellationRequested();
-                CertificateUtilities.WriteAtomic(save.FileName, bytes);
+                CertificateUtilities.WriteAtomic(save.FileName, bytes, save.Overwrite);
             }
             finally { if (format == CertificateExportFormat.Pfx) Array.Clear(bytes, 0, bytes.Length); }
             status.Text = (format == CertificateExportFormat.Pfx ?
@@ -968,7 +971,7 @@ namespace Certitude
             enrollmentResult = null;
             enrollmentOutput.Clear();
             requestId.Clear();
-            enrollmentOutput.Text = await Enrollment.CreateRequest(inf, save.FileName, token);
+            enrollmentOutput.Text = await Enrollment.CreateRequest(inf, save.FileName, save.Overwrite, token);
             requestPath.Text = save.FileName;
             status.Text = "CSR created. The private key remains in Windows; submit the request when ready.";
         });

@@ -145,7 +145,7 @@ namespace Certitude
             return result;
         }
 
-        public static async Task<string> CreateRequest(string inf, string path, CancellationToken token)
+        public static async Task<string> CreateRequest(string inf, string path, bool overwrite, CancellationToken token)
         {
             // Stage request input and output separately so failures do not replace the chosen destination.
             var input = Path.Combine(Path.GetTempPath(), "Certitude-" + Guid.NewGuid().ToString("N") + ".inf");
@@ -156,8 +156,7 @@ namespace Certitude
                 File.WriteAllText(input, inf, Encoding.Unicode);
                 var report = await RunCertReq("-new -q " + ToolWindow.QuoteArgument(input) + " " +
                     ToolWindow.QuoteArgument(output), token).ConfigureAwait(false);
-                if (File.Exists(path)) File.Replace(output, path, null);
-                else File.Move(output, path);
+                CertificateUtilities.PublishFile(output, path, overwrite);
                 return report + "\r\nCSR saved: " + path +
                     "\r\nThe private key and pending request remain in Windows. Accept the issued certificate " +
                     "on this machine using the same machine/user context. " +

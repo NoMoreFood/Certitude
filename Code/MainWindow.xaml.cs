@@ -965,7 +965,7 @@ namespace Certitude
                 {
                     var encoded = CaAdministration.Use(admin => admin.GetArchivedKey(configuration, row.RequestId, 1));
                     token.ThrowIfCancellationRequested();
-                    CertificateUtilities.WriteAtomic(save.FileName, Convert.FromBase64String(encoded));
+                    CertificateUtilities.WriteAtomic(save.FileName, Convert.FromBase64String(encoded), save.Overwrite);
                 });
                 Record("Saved the encrypted recovery blob. " +
                     "A key recovery agent is required to recover the private key.");
@@ -985,7 +985,7 @@ namespace Certitude
                 // Stream all matching records to CSV while reporting export progress.
                 var progress = new Progress<long>(count => StatusText.Text = $"Exported {count:N0} records…");
                 var count = await Task.Run(() => source.Export(spec, save.FileName, token,
-                    value => ((IProgress<long>)progress).Report(value)), token);
+                    value => ((IProgress<long>)progress).Report(value), overwrite: save.Overwrite), token);
                 Record($"Exported {count:N0} records to {save.FileName}.");
             });
         }

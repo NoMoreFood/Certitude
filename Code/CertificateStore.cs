@@ -1024,7 +1024,7 @@ namespace Certitude
         }
 
         public long Export(QuerySpec query, string path, CancellationToken token, Action<long> progress,
-            string[] fields = null, Func<CertificateRow, bool> matches = null, bool overwrite = true,
+            string[] fields = null, Func<CertificateRow, bool> matches = null, bool overwrite = false,
             string[] conditionFields = null)
         {
             // Choose export columns and reject accidental replacement of an existing file.
@@ -1072,8 +1072,7 @@ namespace Certitude
                 }
                 // Publish the completed export only after cancellation has been checked.
                 token.ThrowIfCancellationRequested();
-                if (overwrite && File.Exists(path)) File.Replace(temporary, path, null);
-                else File.Move(temporary, path);
+                CertificateUtilities.PublishFile(temporary, path, overwrite);
                 return count;
             }
             finally

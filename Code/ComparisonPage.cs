@@ -248,7 +248,8 @@ namespace Certitude
                 foreach (var row in selected) text.AppendLine(string.Join(",", new[] { first, second, row.Group,
                     row.Property, row.Result, row.Basis, row.Compared }.Select(CertificateStore.Csv)));
                 await Task.Run(() => CertificateUtilities.WriteAtomic(picker.FileName,
-                    Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(text.ToString())).ToArray()));
+                    Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(text.ToString())).ToArray(),
+                    picker.Overwrite));
                 status.Text = $"Exported {selected.Length:N0} Rows.";
             }
             catch (Exception error) { status.Text = CaAdministration.Error(error); }

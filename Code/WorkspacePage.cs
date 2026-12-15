@@ -204,6 +204,7 @@ namespace Certitude
         public string[] FileNames { get; private set; } = Array.Empty<string>();
         public int FilterIndex { get; set; } = 1;
         public bool Multiselect { get; set; }
+        public bool Overwrite { get; private set; }
 
         public static async Task<FilePicker> ChooseSave(DependencyObject owner, string fileName, string filter)
         {
@@ -393,6 +394,7 @@ namespace Certitude
                 // Confirm replacement before returning the chosen paths to the calling workflow.
                 if (exists && !await Dialogs.Confirm(this, "Replace File", paths[0])) return;
                 if (request != generation) return;
+                Overwrite = exists;
                 FileNames = paths;
                 FileName = paths[0];
                 DialogResult = true;

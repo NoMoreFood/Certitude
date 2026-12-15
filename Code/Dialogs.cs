@@ -382,7 +382,7 @@ namespace Certitude
             if (picker == null) return null;
             try
             {
-                CertificateUtilities.WriteAtomic(picker.FileName, contents(picker.FilterIndex));
+                CertificateUtilities.WriteAtomic(picker.FileName, contents(picker.FilterIndex), picker.Overwrite);
                 return picker.FileName;
             }
             catch (Exception error)

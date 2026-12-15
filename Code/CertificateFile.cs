@@ -60,7 +60,7 @@ namespace Certitude
         }
 
         public static void WritePrivateKey(X509Certificate2 certificate, CertificateExportFormat format,
-            string path, CancellationToken token)
+            string path, bool overwrite, CancellationToken token)
         {
             // Windows imports ephemeral PFX keys through CNG with encrypted export permission.
             token.ThrowIfCancellationRequested();
@@ -86,7 +86,7 @@ namespace Certitude
                 if (format is CertificateExportFormat.Pkcs8Pem or CertificateExportFormat.TraditionalPem)
                     pem = EncodePem(label, traditional ?? pkcs8);
                 token.ThrowIfCancellationRequested();
-                CertificateUtilities.WriteAtomic(path, pem ?? traditional ?? pkcs8, privateKey: true);
+                CertificateUtilities.WriteAtomic(path, pem ?? traditional ?? pkcs8, overwrite, privateKey: true);
             }
             finally
             {

@@ -311,7 +311,7 @@ namespace Certitude
             if (save == null) return;
             await Run("Exporting Published Value…", async () =>
             {
-                await Task.Run(() => CertificateUtilities.WriteAtomic(save.FileName, row.Encoded));
+                await Task.Run(() => CertificateUtilities.WriteAtomic(save.FileName, row.Encoded, save.Overwrite));
                 status.Text = "Exported To " + save.FileName;
             });
         }
