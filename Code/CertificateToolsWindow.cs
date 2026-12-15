@@ -252,13 +252,14 @@ namespace Certitude
 
             // Define certificate metadata columns with appropriate widths and date formatting.
             foreach (var (label, property, width) in new[] { ("Subject", "Subject", 235),
-                ("Friendly Name", "FriendlyName", 160), ("Expiry (UTC)", "NotAfter", 145),
-                ("Days left", "DaysLeft", 80), ("Private key", "HasPrivateKey", 85), ("Issuer", "Issuer", 250),
+                ("Friendly Name", "FriendlyName", 160), ("Expiry (UTC)", "NotAfter", 0),
+                ("Days left", "DaysLeft", 0), ("Private key", "HasPrivateKey", 0), ("Issuer", "Issuer", 250),
                 ("SAN", "AlternativeNames", 260),
-                ("EKU", "Purposes", 230), ("Algorithm", "Algorithm", 100), ("Key bits", "KeyBits", 80),
+                ("EKU", "Purposes", 230), ("Algorithm", "Algorithm", 100), ("Key bits", "KeyBits", 0),
                 ("Findings", "Findings", 220), ("Thumbprint", "Thumbprint", 330) })
             {
-                var field = new DataGridTextColumn { Header = Dialogs.Caption(label), Width = width,
+                var field = new DataGridTextColumn { Header = Dialogs.Caption(label),
+                    Width = width == 0 ? DataGridLength.Auto : new DataGridLength(width),
                     SortMemberPath = property, Binding = property == "NotAfter" ?
                         TimeDisplay.Binding(property, "yyyy-MM-dd HH:mm") : new Binding(property) };
                 if (property == "NotAfter") TimeDisplay.Label(field, DataGridColumn.HeaderProperty, label);

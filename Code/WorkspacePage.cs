@@ -270,7 +270,8 @@ namespace Certitude
                 Binding = new Binding(nameof(FileChoice.Type)), Width = 100 });
             var modified = new DataGridTextColumn { Header = "Modified (UTC)",
                 SortMemberPath = nameof(FileChoice.Modified),
-                Binding = TimeDisplay.Binding(nameof(FileChoice.Modified), "yyyy-MM-dd HH:mm"), Width = 160 };
+                Binding = TimeDisplay.Binding(nameof(FileChoice.Modified), "yyyy-MM-dd HH:mm"),
+                Width = DataGridLength.Auto };
             TimeDisplay.Label(modified, DataGridColumn.HeaderProperty, "Modified (UTC)");
             files.Columns.Add(modified);
             BusyCursor.OnSorting(files);

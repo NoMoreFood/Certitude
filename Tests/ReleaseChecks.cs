@@ -486,6 +486,16 @@ namespace Certitude
                             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                             Assert(location.ActualWidth + 1 >= label.DesiredSize.Width + 30,
                                 "The selected store location is clipped with enlarged text.");
+
+                            // Check the rendered timestamp against the full text at the active font size.
+                            var inventory = (DataGrid)Field(manager, "inventory");
+                            var expiry = inventory.Columns.Single(column => column.SortMemberPath == "NotAfter");
+                            var timestamp = (TextBlock)expiry.GetCellContent(inventory.Items[0]);
+                            var full = new TextBlock { Text = timestamp.Text, FontFamily = timestamp.FontFamily,
+                                FontSize = timestamp.FontSize };
+                            full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                            Assert(full.Text.Length == 16 && timestamp.ActualWidth + 1 >= full.DesiredSize.Width,
+                                "The inventory clips the expiry time with enlarged text.");
                         }
                         window.FontSize = 12;
                     }
