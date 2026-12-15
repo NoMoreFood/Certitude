@@ -19,7 +19,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Automation;
-using static Certitude.ScepEnrollment;
+using static Certitude.CertificateUtilities;
 
 namespace Certitude
 {
@@ -98,7 +98,7 @@ namespace Certitude
             var pem = report.Text.IndexOf("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal);
             Assert(pem >= 0 && !report.Text.Contains(testPin), report.Text);
             var publicCert = (byte[])Field(tester, "issued");
-            Assert(report.Text.Contains(Encoding.ASCII.GetString(CertificateUtilities.ExportPublic([publicCert], 1))),
+            Assert(report.Text.Contains(Encoding.ASCII.GetString(ExportPublic([publicCert], 1))),
                 "The exported report is missing the issued public certificate.");
             Render(window, Path.Combine(output, "scep-light.png"), 1);
             App.ApplyTheme(true, false);
@@ -357,8 +357,8 @@ namespace Certitude
                 Discover();
                 Reject<ArgumentException>(() => new ScepEnrollment(target, "CN=Test", ""), "Unpinned HTTP enrollment.");
                 Reject<InvalidDataException>(() => new ScepEnrollment(target, "CN=Test",
-                    CertificateUtilities.Sha256(bundle)), "Accepted a bundle hash in place of the pinned CA.");
-                using (var test = new ScepEnrollment(target, "CN=Test", CertificateUtilities.Sha256(root.RawData)))
+                    Sha256(bundle)), "Accepted a bundle hash in place of the pinned CA.");
+                using (var test = new ScepEnrollment(target, "CN=Test", Sha256(root.RawData)))
                 {
                     Assert(test.AuthoritySummary.Contains("CN=SCEP Encryption") &&
                         test.AuthoritySummary.Contains("Reply signer: CN=SCEP Signing") &&
@@ -392,7 +392,7 @@ namespace Certitude
                 target = new ScepTester(target.Endpoint.AbsoluteUri, "A & B");
                 Discover();
                 disposition = failure;
-                using (var test = new ScepEnrollment(target, "CN=Test", CertificateUtilities.Sha256(ca.RawData)))
+                using (var test = new ScepEnrollment(target, "CN=Test", Sha256(ca.RawData)))
                 {
                     wrongSigner = true;
                     Serve(() => Reject<InvalidDataException>(() => test.Exchange(secret, poll: false, default),
@@ -432,7 +432,7 @@ namespace Certitude
                 Assert(!listener.Pending(), "An offline lookup contacted the proxy.");
                 Serve(() =>
                 {
-                    var tls = CertificateUtilities.Probe("ca.invalid", 636, "sni.invalid", false, 5, "", default,
+                    var tls = Probe("ca.invalid", 636, "sni.invalid", false, 5, "", default,
                         OidNames.Windows).GetAwaiter().GetResult();
                     Assert(!tls.HandshakeCompleted && tls.Report.ToString().Contains("HTTP 407"),
                         tls.Report.ToString());
@@ -452,7 +452,7 @@ namespace Certitude
                 }
                 Serve(() =>
                 {
-                    var tls = CertificateUtilities.Probe("ca.invalid", 443, "sni.invalid", false, 5, "", default,
+                    var tls = Probe("ca.invalid", 443, "sni.invalid", false, 5, "", default,
                         OidNames.Windows).GetAwaiter().GetResult();
                     Assert(!tls.HandshakeCompleted && tls.Certificate != null &&
                         tls.Certificate.SequenceEqual(tlsCert.RawData) && tls.PolicyErrors ==
@@ -559,7 +559,7 @@ namespace Certitude
                 NetworkAccess.Current = original;
                 target = new ScepTester("http://ca.invalid/mscep?tenant=one", "A & B");
                 CheckNetworkViews(window, path, output, $"http://127.0.0.1:{port}", target.Endpoint.AbsoluteUri,
-                    CertificateUtilities.Sha256(root.RawData), () => ServeDiscovery(), run => Serve(run, Reply), Stall);
+                    Sha256(root.RawData), () => ServeDiscovery(), run => Serve(run, Reply), Stall);
             }
             finally { NetworkAccess.Current = original; listener.Stop(); }
             Console.WriteLine("SCEP discovery, enrollment, polling and rejection passed through the loopback proxy.");

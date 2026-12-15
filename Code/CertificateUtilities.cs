@@ -237,6 +237,24 @@ namespace Certitude
             return rows.OrderBy(row => row.NotAfter).ToList();
         }
 
+        internal static byte[] Der(byte tag, params byte[][] values)
+        {
+            // Wrap the payload in a DER tag and canonical length prefix.
+            var length = values.Sum(value => value.Length);
+            var header = new List<byte> { tag };
+            if (length < 128) header.Add((byte)length);
+            else
+            {
+                var octets = new List<byte>();
+                for (var left = length; left > 0; left >>= 8) octets.Add((byte)left);
+                octets.Reverse();
+                header.Add((byte)(0x80 | octets.Count));
+                header.AddRange(octets);
+            }
+            foreach (var value in values) header.AddRange(value);
+            return header.ToArray();
+        }
+
         internal static X509Certificate2 SingleCertificate(byte[] encoded)
         {
             // Require one public certificate and transfer ownership only after checking the full input.

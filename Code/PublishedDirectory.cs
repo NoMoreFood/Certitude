@@ -498,18 +498,11 @@ namespace Certitude
         {
             // Require at least one certificate before constructing a DER pair.
             if (forward == null && reverse == null) throw new ArgumentException("A certificate pair cannot be empty.");
-            byte[] Encode(byte tag, byte[] data)
-            {
-                // Encode a tag and canonical length prefix around each DER payload.
-                var length = new List<byte>();
-                for (var size = data.Length; size > 0; size >>= 8) length.Insert(0, (byte)(size & 255));
-                var prefix = data.Length < 128 ? new[] { tag, (byte)data.Length } :
-                    new[] { tag, (byte)(128 | length.Count) }.Concat(length).ToArray();
-                return prefix.Concat(data).ToArray();
-            }
+
             // Wrap the optional forward and reverse certificates in a pair sequence.
-            return Encode(0x30, (forward == null ? Array.Empty<byte>() : Encode(0xa0, forward))
-                .Concat(reverse == null ? Array.Empty<byte>() : Encode(0xa1, reverse)).ToArray());
+            return CertificateUtilities.Der(0x30,
+                forward == null ? [] : CertificateUtilities.Der(0xa0, forward),
+                reverse == null ? [] : CertificateUtilities.Der(0xa1, reverse));
         }
 
         internal static byte[][] DecodePair(byte[] value)

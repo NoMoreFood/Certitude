@@ -4,7 +4,6 @@
 //
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -14,6 +13,7 @@ using System.Security.Cryptography.Xml;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using static Certitude.CertificateUtilities;
 
 namespace Certitude
 {
@@ -85,7 +85,7 @@ namespace Certitude
                     {
                         Report.AppendLine().AppendLine((IsCa(cert) ? "CA: " : "Certificate: ") + cert.Subject)
                             .AppendLine("Issuer: " + cert.Issuer).AppendLine("SHA-256: " +
-                                CertificateUtilities.Sha256(cert.RawData)).Append("Valid from: ")
+                                Sha256(cert.RawData)).Append("Valid from: ")
                             .AppendTime(cert.NotBefore).Append(" through ").AppendTime(cert.NotAfter).AppendLine();
                     }
                     if (!certs.Cast<X509Certificate2>().Any(IsCa))
@@ -108,7 +108,7 @@ namespace Certitude
             var certs = new X509Certificate2Collection();
             var type = X509Certificate2.GetCertContentType(bytes);
             if (type == X509ContentType.Cert)
-                certs.Add(CertificateUtilities.SingleCertificate(bytes));
+                certs.Add(SingleCertificate(bytes));
             else if (type == X509ContentType.Pkcs7)
             {
                 var cms = new SignedCms();
@@ -145,7 +145,7 @@ namespace Certitude
                 var anchors = cas.Where(cert => pin.Length == 0 ?
                     CertificateValidation.SignedBy(cert, cert) ||
                         !cas.Any(parent => parent != cert && CertificateValidation.SignedBy(cert, parent)) :
-                    pin.Equals(pin.Length == 40 ? cert.Thumbprint : CertificateUtilities.Sha256(cert.RawData),
+                    pin.Equals(pin.Length == 40 ? cert.Thumbprint : Sha256(cert.RawData),
                         StringComparison.OrdinalIgnoreCase))
                     .Where(cert => cert.NotBefore <= now && now <= cert.NotAfter).ToArray();
                 if (anchors.Length == 0) throw new InvalidDataException(
@@ -195,7 +195,7 @@ namespace Certitude
                 if (signers.Length == 0)
                     throw new InvalidDataException("No trusted SCEP signing certificate was found.");
                 string Describe(X509Certificate2 cert) => cert.Subject + " · SHA-256 " +
-                    CertificateUtilities.Sha256(cert.RawData);
+                    Sha256(cert.RawData);
                 AuthoritySummary = "Encryption certificate: " + Describe(recipient) + "\r\nReply signer: " +
                     string.Join("\r\nReply signer: ", signers.Select(Describe));
 
@@ -209,7 +209,7 @@ namespace Certitude
                     X509KeyUsageFlags.KeyEncipherment, true));
                 client = identity.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),
                     DateTimeOffset.UtcNow.AddDays(1));
-                TransactionId = CertificateUtilities.Sha256(client.GetPublicKey());
+                TransactionId = Sha256(client.GetPublicKey());
             }
             catch { Dispose(); throw; }
         }
@@ -335,7 +335,7 @@ namespace Certitude
                 IssuedCertificate = certificate.RawData;
                 CanPoll = false;
                 return "Issued: " + certificate.Subject + "\r\nSerial: " + certificate.SerialNumber +
-                    "\r\nSHA-256: " + CertificateUtilities.Sha256(IssuedCertificate);
+                    "\r\nSHA-256: " + Sha256(IssuedCertificate);
             }
             finally { foreach (var cert in issued) cert.Dispose(); }
         }
@@ -348,24 +348,6 @@ namespace Certitude
                 .Any(ext => ski.Equals(ext.SubjectKeyIdentifier, StringComparison.OrdinalIgnoreCase)),
             _ => false
         };
-
-        internal static byte[] Der(byte tag, params byte[][] values)
-        {
-            // Encode the small DER fields used by SCEP attributes, PKCS #10 and IssuerAndSubject.
-            var length = values.Sum(value => value.Length);
-            var header = new List<byte> { tag };
-            if (length < 128) header.Add((byte)length);
-            else
-            {
-                var octets = new List<byte>();
-                for (var left = length; left > 0; left >>= 8) octets.Add((byte)left);
-                octets.Reverse();
-                header.Add((byte)(0x80 | octets.Count));
-                header.AddRange(octets);
-            }
-            foreach (var value in values) header.AddRange(value);
-            return header.ToArray();
-        }
 
         public void Dispose()
         {
