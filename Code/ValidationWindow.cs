@@ -202,7 +202,7 @@ namespace Certitude
         private void ClearResult()
         {
             // Clear results that no longer correspond to the current validation inputs.
-            output.Clear();
+            output.ClearValue(TextBox.TextProperty);
             downloaded.ItemsSource = null;
             saveCrl.IsEnabled = false;
             status.Text = "Inputs changed. Validate to refresh the report.";

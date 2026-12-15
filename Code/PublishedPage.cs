@@ -225,7 +225,7 @@ namespace Certitude
             snapshot = new PublishedSnapshot();
             grid.ItemsSource = null;
             Columns(store);
-            details.Clear();
+            details.ClearValue(TextBox.TextProperty);
             target.Text = "";
 
             // Publish a complete snapshot after the directory lookup finishes.
@@ -387,7 +387,7 @@ namespace Certitude
             Content = layout;
 
             // Invalidate the preview when the file changes and block navigation during work.
-            file.TextChanged += (sender, e) => { encoded = null; preview.Clear(); };
+            file.TextChanged += (sender, e) => { encoded = null; preview.ClearValue(TextBox.TextProperty); };
             Closing += (sender, e) => e.Cancel = IsBusy;
         }
 
@@ -398,7 +398,7 @@ namespace Certitude
             using var cursor = BusyCursor.Enter();
             IsBusy = true;
             encoded = null;
-            preview.Clear();
+            preview.ClearValue(TextBox.TextProperty);
             try
             {
                 // Read a bounded public artifact file away from the UI thread.

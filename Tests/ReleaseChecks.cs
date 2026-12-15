@@ -16,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace Certitude
 {
@@ -289,6 +290,20 @@ namespace Certitude
 
         private static void CheckReleaseViews(MainWindow window, string output)
         {
+            // Editing the inputs must discard the time-aware report even after switching display zones.
+            var validation = new ValidationWindow(fixtures["sample"], "Fixture", OidNames.Windows);
+            ((CheckBox)Field(validation, "offline")).IsChecked = true;
+            ((CheckBox)Field(validation, "retrieve")).IsChecked = false;
+            Complete((Task)Call(validation, "Validate"));
+            var report = (TextBox)Field(validation, "output");
+            window.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle);
+            Assert(report.Text.Length > 0, "Offline validation produced no report.");
+            ((TextBox)Field(validation, "crlFiles")).Text = "other.crl";
+            TimeDisplay.Current.UseUtc = !TimeDisplay.Current.UseUtc;
+            window.Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.ContextIdle);
+            Assert(report.Text.Length == 0, "Changing the time zone restored a stale validation report.");
+            TimeDisplay.Current.UseUtc = !TimeDisplay.Current.UseUtc;
+
             var manager = new CertificateToolsWindow(names: OidNames.Windows);
 
             // A cancelled export preserves the destination and an accepted export honors the selected format.
