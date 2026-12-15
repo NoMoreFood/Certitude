@@ -101,13 +101,18 @@ namespace Certitude
             return button;
         }
 
+        public static T AddDocked<T>(this DockPanel panel, Dock side, T child) where T : UIElement
+        {
+            // Add edge controls in layout order before the final child that fills the panel.
+            DockPanel.SetDock(child, side);
+            panel.Children.Add(child);
+            return child;
+        }
+
         public static WrapPanel RightActions(DockPanel panel)
         {
             // Dock a consistently aligned action group beside a stretching input field.
-            var actions = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(actions, Dock.Right);
-            panel.Children.Add(actions);
-            return actions;
+            return panel.AddDocked(Dock.Right, new WrapPanel { VerticalAlignment = VerticalAlignment.Center });
         }
 
         public static void ScrollHeader(DockPanel layout, FrameworkElement header, double bodyHeight = 120,
@@ -214,9 +219,7 @@ namespace Certitude
             // Present confirmation in the main workspace with explicit continue and cancel actions.
             var page = new WorkspacePage { Owner = owner, Title = Caption(title) };
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var buttons = new WrapPanel();
-            DockPanel.SetDock(buttons, Dock.Bottom);
-            layout.Children.Add(buttons);
+            var buttons = layout.AddDocked(Dock.Bottom, new WrapPanel());
             Button(buttons, "_Continue", () => page.DialogResult = true);
             Button(buttons, "_Cancel", page.Close);
             var output = OutputBox(margin: new Thickness(0, 0, 0, 8));
@@ -248,9 +251,7 @@ namespace Certitude
             var output = OutputBox(margin: new Thickness(0, 0, 0, 6), monospace: true);
             TimeDisplay.Text(output, text);
             if (comparison != null) ComparisonMenu(output, () => comparison, () => true);
-            var buttons = new WrapPanel();
-            DockPanel.SetDock(buttons, Dock.Bottom);
-            layout.Children.Add(buttons);
+            var buttons = layout.AddDocked(Dock.Bottom, new WrapPanel());
             Button(buttons, "_Save", async () => await SaveFile(page, "Certitude-log.txt", "Text|*.txt",
                 _ => Encoding.UTF8.GetBytes(output.Text)));
 
@@ -478,9 +479,7 @@ namespace Certitude
             // Build a scrollable form with consistent fields and acceptance controls.
             Title = Dialogs.Caption(title);
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            DockPanel.SetDock(buttons, Dock.Bottom);
-            layout.Children.Add(buttons);
+            var buttons = layout.AddDocked(Dock.Bottom, new WrapPanel { Margin = new Thickness(0, 8, 0, 0) });
             var panel = new StackPanel();
             for (var i = 0; i < labels.Length; i++)
                 fields.Add(Dialogs.Field(panel, labels[i], values[i], multiline && i == labels.Length - 1));
@@ -593,9 +592,7 @@ namespace Certitude
             Title = requestId == 0 ? "Certificate Details" : "Request " + requestId;
             if (!string.IsNullOrEmpty(detail.Configuration)) Title += " — " + detail.Configuration;
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var buttons = new WrapPanel();
-            DockPanel.SetDock(buttons, Dock.Top);
-            layout.Children.Add(buttons);
+            var buttons = layout.AddDocked(Dock.Top, new WrapPanel());
 
             // Enable export, revocation checking, and native viewing when certificate data exists.
             Dialogs.Button(buttons, "_Export Certificate", async () => await Dialogs.ExportCertificate(this,

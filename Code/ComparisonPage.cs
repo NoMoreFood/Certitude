@@ -117,9 +117,7 @@ namespace Certitude
             search.TextChanged += (sender, e) => Filter();
 
             // Show the complete values of the selected row below compact, resizable table columns.
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             footer.Children.Add(preview);
             var progress = new DockPanel();
             footer.Children.Add(progress);
@@ -333,9 +331,7 @@ namespace Certitude
             header.Children.Add(crlInputs);
 
             // Keep selection and cancellation actions available below the record table.
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             var actions = new WrapPanel();
             footer.Children.Add(actions);
             use = Dialogs.Button(actions, "_Use Selected", Accept);
@@ -469,9 +465,7 @@ namespace Certitude
             header.Children.Add(connection);
             header.Children.Add(Glyphs.Label("Search Name / OID"));
             header.Children.Add(search);
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             var actions = new WrapPanel();
             footer.Children.Add(actions);
             use = Dialogs.Button(actions, "_Use Template", Accept);

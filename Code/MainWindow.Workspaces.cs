@@ -315,9 +315,7 @@ namespace Certitude
             var manager = new WorkspacePage { Title = "Saved Views And Connections" };
             var tabs = new TabControl();
             var viewsPanel = new DockPanel { Margin = new Thickness(8) };
-            var actions = new WrapPanel();
-            DockPanel.SetDock(actions, Dock.Bottom);
-            viewsPanel.Children.Add(actions);
+            var actions = viewsPanel.AddDocked(Dock.Bottom, new WrapPanel());
 
             // List saved view identities and pin state without making the grid itself editable.
             var grid = new DataGrid { SelectionMode = DataGridSelectionMode.Single };
@@ -353,9 +351,7 @@ namespace Certitude
             tabs.Items.Add(new TabItem { Header = "Saved Views", Content = viewsPanel });
             // Forgetting a remembered connection does not change the active connection or saved views.
             var connectionsPanel = new DockPanel { Margin = new Thickness(8) };
-            var connectionActions = new WrapPanel();
-            DockPanel.SetDock(connectionActions, Dock.Bottom);
-            connectionsPanel.Children.Add(connectionActions);
+            var connectionActions = connectionsPanel.AddDocked(Dock.Bottom, new WrapPanel());
             var connections = new ListBox { ItemsSource = configurations.ToArray() };
             var forget = Dialogs.Button(connectionActions, "_Forget Connection", async () =>
             {
@@ -459,9 +455,7 @@ namespace Certitude
             // Offer publication only for CAs with confirmed revocation changes, preserving the operation report.
             var prompt = new WorkspacePage { Owner = this, Title = "Publish CRLs For Affected CAs" };
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             var suppress = new CheckBox
             {
                 Content = "_Don't Show This Message Again", IsEnabled = workspaceWritable,

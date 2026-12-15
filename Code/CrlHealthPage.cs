@@ -276,9 +276,7 @@ namespace Certitude
             configurations = store.Configurations;
             Title = "CRL Health — " + store.Configuration;
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var header = new StackPanel();
-            DockPanel.SetDock(header, Dock.Top);
-            layout.Children.Add(header);
+            var header = layout.AddDocked(Dock.Top, new StackPanel());
             Dialogs.Note(header, "CA certificates, CRLs and publication status. Download checks use the newest " +
                 "issued certificate from each CA. Each distribution point lists its retrieval route. Older certificates " +
                 "may use other locations. Use Certificate / CRL Check for chain and revocation validation.");

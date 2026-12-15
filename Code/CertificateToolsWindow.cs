@@ -79,9 +79,7 @@ namespace Certitude
             record = log ?? (text => { });
             Title = "Certificate Manager — " + Environment.MachineName;
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var footer = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new DockPanel { Margin = new Thickness(0, 6, 0, 0) });
 
             // Keep operation status and cancellation accessible beneath all tool tabs.
             cancel = new Button { Content = "_Cancel Operation", IsEnabled = false, Margin = new Thickness(12, 0, 0, 0) };
@@ -474,9 +472,7 @@ namespace Certitude
                 // Explain the exact destination and trust impact in the import review page.
                 var dialog = new WorkspacePage { Owner = this, Title = "Review Certificate Import" };
                 var panel = new DockPanel { Margin = new Thickness(8) };
-                var top = new StackPanel();
-                DockPanel.SetDock(top, Dock.Top);
-                panel.Children.Add(top);
+                var top = panel.AddDocked(Dock.Top, new StackPanel());
                 Dialogs.Note(top, $"Import all {preview.Count} certificate(s) into " +
                     $"{Environment.MachineName} · {target}\\{name}. Root/TrustedPeople imports change trust. " +
                     "All certificates in a bundle go into this selected store; " +
@@ -485,9 +481,7 @@ namespace Certitude
                 // Offer private-key exportability only for PFX imports.
                 var allowExport = Check(top, "Allow later private-key export (PFX only)");
                 allowExport.IsEnabled = pfx;
-                var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-                DockPanel.SetDock(buttons, Dock.Bottom);
-                panel.Children.Add(buttons);
+                var buttons = panel.AddDocked(Dock.Bottom, new WrapPanel { Margin = new Thickness(0, 6, 0, 0) });
                 Dialogs.Button(buttons, "_Import", () => dialog.DialogResult = true);
                 Dialogs.Button(buttons, "_Cancel", () => dialog.DialogResult = false);
 
@@ -733,13 +727,6 @@ namespace Certitude
             var password = new PasswordBox { Margin = new Thickness(0, 0, 0, 6) };
             var repeat = new PasswordBox { Margin = new Thickness(0, 0, 0, 6) };
 
-            // Apply current theme colors to the masked password inputs.
-            foreach (var box in new[] { password, repeat })
-            {
-                box.SetResourceReference(BackgroundProperty, "Surface");
-                box.SetResourceReference(ForegroundProperty, "Ink");
-                box.SetResourceReference(BorderBrushProperty, "Border");
-            }
             // Show confirmation only when required and provide inline validation feedback.
             panel.Children.Add(password);
             if (confirm) panel.Children.Add(repeat);

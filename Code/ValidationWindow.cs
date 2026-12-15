@@ -39,9 +39,7 @@ namespace Certitude
             Title = "Certificate And CRL Validation";
             certificate = encoded;
             var layout = new DockPanel { Margin = new Thickness(8) };
-            editor = new StackPanel();
-            DockPanel.SetDock(editor, Dock.Top);
-            layout.Children.Add(editor);
+            editor = layout.AddDocked(Dock.Top, new StackPanel());
 
             // Provide certificate loading and viewing actions above the validation inputs.
             var buttons = new WrapPanel();
@@ -116,9 +114,7 @@ namespace Certitude
             // Explain retrieval scope and create controls for cancellation and result exports.
             Dialogs.Note(editor, "Online retrieval uses the configured HTTP proxy policy for HTTP(S) CRL locations. " +
                 "Offline mode uses local files and Windows caches. Supporting certificates are not trusted.");
-            var footer = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel { Margin = new Thickness(0, 6, 0, 0) });
             var controls = new WrapPanel { Margin = new Thickness(0, 0, 0, 1) };
             footer.Children.Add(controls);
             downloaded = new ComboBox { Width = 320, Margin = new Thickness(0, 0, 8, 4) };

@@ -41,9 +41,7 @@ namespace Certitude
             record = log;
             Title = publicationOnly ? "CRL Publication — Affected CAs" : "Administration — " + config;
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var footer = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new DockPanel { Margin = new Thickness(0, 14, 0, 0) });
             cancel = Dialogs.Button(Dialogs.RightActions(footer), "Cancel Remaining CAs", () =>
             {
                 cancellation?.Cancel();

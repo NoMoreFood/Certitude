@@ -55,9 +55,7 @@ namespace Certitude
                 "CRL number, status or publication object.";
 
             // Keep selected artifact details and operation status visible below the grid.
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             footer.Children.Add(details);
             footer.Children.Add(status);
 
@@ -343,9 +341,7 @@ namespace Certitude
             this.directory = directory;
             this.store = store;
             Title = "Add Published " + store.ItemName;
-            var header = new StackPanel();
-            DockPanel.SetDock(header, Dock.Top);
-            layout.Children.Add(header);
+            var header = layout.AddDocked(Dock.Top, new StackPanel());
             Dialogs.Note(header, "Store: " + store.Name + "\r\nDomain Controller: " + directory.Server);
 
             // Provide file browsing and explicit loading before publication review.
@@ -377,9 +373,7 @@ namespace Certitude
             header.Children.Add(objectName);
 
             // Place review and cancellation controls beside inline publication status.
-            var footer = new StackPanel { Margin = new Thickness(0, 7, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel { Margin = new Thickness(0, 7, 0, 0) });
             footer.Children.Add(status);
             var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             footer.Children.Add(actions);

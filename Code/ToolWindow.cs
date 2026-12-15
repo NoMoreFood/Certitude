@@ -41,9 +41,7 @@ namespace Certitude
             record = log;
             Title = store == null ? "Advanced Tools" : "Advanced Tools — " + config;
             var layout = new DockPanel { Margin = new Thickness(8) };
-            editor = new StackPanel();
-            DockPanel.SetDock(editor, Dock.Top);
-            layout.Children.Add(editor);
+            editor = layout.AddDocked(Dock.Top, new StackPanel());
             var network = new WrapPanel();
             editor.Children.Add(network);
             Dialogs.Button(network, "SCEP _Tester…", () => new ScepPage(record) { Owner = this }.Show());
@@ -89,9 +87,7 @@ namespace Certitude
             if (!allAuthorities) Dialogs.Note(editor,
                 "Each operation shows its target, destination and downtime before making changes. " +
                 "Compaction creates a backup first. Offline maintenance must finish before leaving this page.");
-            var footer = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel { Margin = new Thickness(0, 6, 0, 0) });
             status = new TextBlock { Text = "Ready", TextWrapping = TextWrapping.Wrap };
             footer.Children.Add(status);
             var controls = new WrapPanel();

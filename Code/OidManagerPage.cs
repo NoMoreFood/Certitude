@@ -52,9 +52,7 @@ namespace Certitude
             header.Children.Add(filters);
 
             // Keep selection details and status visible beneath the OID grid.
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             footer.Children.Add(details);
             footer.Children.Add(status);
 
@@ -217,9 +215,7 @@ namespace Certitude
             // Create a footer for save controls and inline directory errors.
             Title = "Add OID To Active Directory";
             var layout = new DockPanel { Margin = new Thickness(8) };
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel());
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6) };
             footer.Children.Add(status);
             var buttons = new WrapPanel();

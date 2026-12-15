@@ -141,9 +141,7 @@ namespace Certitude
         protected StackPanel DirectoryHeader(string note, Func<Task> connect)
         {
             // Keep directory discovery beside its input and make the forest-wide result scope explicit.
-            var header = new StackPanel();
-            DockPanel.SetDock(header, Dock.Top);
-            layout.Children.Add(header);
+            var header = layout.AddDocked(Dock.Top, new StackPanel());
             Dialogs.Note(header, note);
             var label = Glyphs.Label("Domain / Domain Controller (Blank = Automatic)");
             label.Target = server;
@@ -219,9 +217,7 @@ namespace Certitude
             this.foldersOnly = foldersOnly;
             Title = foldersOnly ? "Select Folder" : save ? "Save File" : "Open File";
             var panel = new DockPanel { Margin = new Thickness(8) };
-            var header = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
-            DockPanel.SetDock(header, Dock.Top);
-            panel.Children.Add(header);
+            var header = panel.AddDocked(Dock.Top, new WrapPanel { Margin = new Thickness(0, 0, 0, 2) });
             header.Children.Add(folder);
 
             // Invalidate both the visible selection and pending reads when the path is edited.
@@ -263,9 +259,7 @@ namespace Certitude
             };
 
             // Keep filename entry, format selection, and completion actions below the file list.
-            var footer = new StackPanel();
-            DockPanel.SetDock(footer, Dock.Bottom);
-            panel.Children.Add(footer);
+            var footer = panel.AddDocked(Dock.Bottom, new StackPanel());
             var choices = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
             if (foldersOnly)
                 Dialogs.Note(footer, "Select a folder or use the current path. Double-click to open a folder.");

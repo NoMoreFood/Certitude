@@ -74,9 +74,7 @@ namespace Certitude
             poll.Visibility = view.Visibility = Visibility.Collapsed;
 
             // Keep cancellation, status and report export visible while the form scrolls.
-            var footer = new StackPanel { Margin = new Thickness(0, 5, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel { Margin = new Thickness(0, 5, 0, 0) });
             footer.Children.Add(status);
             var buttons = new WrapPanel();
             footer.Children.Add(buttons);

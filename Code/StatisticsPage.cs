@@ -37,9 +37,7 @@ namespace Certitude
             this.store = store;
             Title = "Statistics";
             var layout = new DockPanel { Margin = new Thickness(4) };
-            var header = new StackPanel();
-            DockPanel.SetDock(header, Dock.Top);
-            layout.Children.Add(header);
+            var header = layout.AddDocked(Dock.Top, new StackPanel());
 
             // Provide refresh and cancellation controls and identify the snapshot scope.
             var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
@@ -76,9 +74,7 @@ namespace Certitude
                 tiles.Children.Add(border);
             }
             // Keep collection status and snapshot limitations visible below the statistics tabs.
-            var footer = new StackPanel { Margin = new Thickness(0, 5, 0, 0) };
-            DockPanel.SetDock(footer, Dock.Bottom);
-            layout.Children.Add(footer);
+            var footer = layout.AddDocked(Dock.Bottom, new StackPanel { Margin = new Thickness(0, 5, 0, 0) });
             footer.Children.Add(status);
             var note = new TextBlock { Text = "Read-Only Snapshot · CA Data May Change During Collection · Time Zone: UTC",
                 FontSize = 10, TextWrapping = TextWrapping.Wrap };
