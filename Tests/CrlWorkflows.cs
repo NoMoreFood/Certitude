@@ -322,7 +322,7 @@ namespace Certitude
             Check(url => new List<byte[]> { fixtures["wrongSignature"] });
             Assert(entries.All(value => value.Status != "Current; matches CA"),
                 "A CRL signed with another CA key must not validate against the sample.");
-            Check(url => throw new Exception("Unexpected retrieval"), noUrls);
+            Check(url => [], noUrls);
             Assert(calls.Count == 0 && entries.Single().Status == "Not checked", "Missing CDPs are not healthy CDPs.");
 
             // A malformed object in a multi-object response must not discard valid objects beside it.
@@ -332,14 +332,11 @@ namespace Certitude
                 entries.Any(value => value.Status == "Unavailable"), "A malformed CRL hid later objects.");
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
-            var stopped = false;
-            try
-            {
-                CrlHealth.CheckDistributionPoints(targets[0], sample, new[] { ca }, expected, cancelled.Token,
-                    entries.Add, url => throw new Exception("Unexpected retrieval"));
-            }
-            catch (OperationCanceledException) { stopped = true; }
-            Assert(stopped, "A cancelled health check must not start retrieval.");
+            calls.Clear();
+            Reject<OperationCanceledException>(() => CrlHealth.CheckDistributionPoints(targets[0], sample,
+                [ca], expected, cancelled.Token, entries.Add, url => { calls.Add(url); return []; }),
+                "A cancelled health check must signal cancellation.");
+            Assert(calls.Count == 0, "A cancelled health check must not start retrieval.");
             return preview;
         }
 

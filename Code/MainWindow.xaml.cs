@@ -957,7 +957,7 @@ namespace Certitude
                 await Run("Setting extension…", async token =>
                 {
                     await Task.Run(() => CaAdministration.SetExtension(
-                        configuration, row.RequestId, oid, flags, bytes));
+                        configuration, row.RequestId, oid, flags, bytes), token);
                     Record("Extension updated for request " + row.RequestId + ".");
                 });
             }
@@ -979,7 +979,7 @@ namespace Certitude
                     var encoded = CaAdministration.Use(admin => admin.GetArchivedKey(configuration, row.RequestId, 1));
                     token.ThrowIfCancellationRequested();
                     CertificateUtilities.WriteAtomic(save.FileName, Convert.FromBase64String(encoded), save.Overwrite);
-                });
+                }, token);
                 Record("Saved the encrypted recovery blob. " +
                     "A key recovery agent is required to recover the private key.");
             });

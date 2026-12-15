@@ -192,7 +192,7 @@ namespace Certitude
             // Drain both output streams together before interpreting completion or cancellation.
             var output = ReadOutput(process.StandardOutput);
             var errors = ReadOutput(process.StandardError);
-            await Task.Run(() => process.WaitForExit()).ConfigureAwait(false);
+            await Task.Run(process.WaitForExit, CancellationToken.None).ConfigureAwait(false);
             var text = await output.ConfigureAwait(false) + "\r\n" + await errors.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
 
