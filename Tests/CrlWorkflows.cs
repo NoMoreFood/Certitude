@@ -257,6 +257,16 @@ namespace Certitude
             CaAdministration.Apply(admin, targets[0], new[] { held }, "Release hold", 0, null, "",
                 CancellationToken.None, null, config => affected.Add(config));
             Assert(affected.Contains(targets[0]) && admin.Reason == -1, "Hold release must also offer publication.");
+            affected.Clear();
+            held.SerialNumber = "";
+            report = CaAdministration.Apply(admin, targets[0], [held], "Release hold", 0, null, "",
+                default, null, config => affected.Add(config));
+            Assert(affected.Count == 0 && report.Contains("1 failed"), "Hold release accepted a missing serial.");
+
+            // Report stale selections when a record disappears before deletion.
+            report = CaAdministration.Apply(admin, targets[0], [rows[0]], "Delete", 0, null, "", default, null, null);
+            Assert(report.Contains("1 failed") && report.Contains("No row was deleted"),
+                "Deleting a missing record reported success.");
         }
 
         private static CertificateRow Row(string target, int id, string serial) => new CertificateRow
@@ -514,7 +524,6 @@ namespace Certitude
         public void ImportKey(string config, int id, string hash, int flags, string key) =>
             throw new NotSupportedException();
         public int GetMyRoles(string config) => throw new NotSupportedException();
-        public int DeleteRow(string config, int flags, double date, int table, int id) =>
-            throw new NotSupportedException();
+        public int DeleteRow(string config, int flags, double date, int table, int id) => 0;
     }
 }

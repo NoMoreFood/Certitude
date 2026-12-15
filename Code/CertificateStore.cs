@@ -103,6 +103,9 @@ namespace Certitude
         public DateTime? NotAfter { get; set; }
         public int Disposition { get; set; }
         public int? RevocationReason { get; set; }
+        internal bool CanRevoke => Disposition == 20 && !string.IsNullOrWhiteSpace(SerialNumber);
+        internal bool CanReleaseHold => Disposition == 21 && RevocationReason == 6 &&
+            !string.IsNullOrWhiteSpace(SerialNumber);
         public string Status => Disposition == 20 && NotAfter < DateTime.UtcNow ? "Expired" : State(Disposition);
 
         public static string State(int value)

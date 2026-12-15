@@ -205,8 +205,8 @@ namespace Certitude
 
                         // Revoke issued serials and note that CRL publication distributes the change.
                         case "Revoke":
-                            if (row.Disposition != 20 || string.IsNullOrEmpty(row.SerialNumber))
-                                throw new InvalidOperationException("The certificate is not issued.");
+                            if (!row.CanRevoke)
+                                throw new InvalidOperationException("An issued certificate with a serial is required.");
                             admin.RevokeCertificate(config, row.SerialNumber, reason, effective?.ToOADate() ?? 0);
                             revocationChanged?.Invoke(config);
                             result = "Revoked; publish a CRL to distribute the change";
@@ -214,8 +214,8 @@ namespace Certitude
 
                         // Allow reinstatement only for certificates revoked for certificate hold.
                         case "Release hold":
-                            if (row.Disposition != 21 || row.RevocationReason != 6)
-                                throw new InvalidOperationException("Only certificates on hold can be reinstated.");
+                            if (!row.CanReleaseHold)
+                                throw new InvalidOperationException("A certificate on hold with a serial is required.");
                             admin.RevokeCertificate(config, row.SerialNumber, -1, 0);
                             revocationChanged?.Invoke(config);
                             result = "Hold released; publish a CRL to distribute the change";
@@ -223,7 +223,9 @@ namespace Certitude
 
                         // Delete the database row without treating deletion as revocation.
                         case "Delete":
-                            result = admin.DeleteRow(config, 0, 0, 0, row.RequestId) + " row(s) deleted";
+                            var deleted = admin.DeleteRow(config, 0, 0, 0, row.RequestId);
+                            if (deleted == 0) throw new InvalidOperationException("No row was deleted.");
+                            result = deleted + " row(s) deleted";
                             break;
 
                         // Limit attribute edits to pending requests that can still use them.
