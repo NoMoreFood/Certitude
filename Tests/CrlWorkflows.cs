@@ -119,7 +119,8 @@ namespace Certitude
                 "Cancellation lost the completed result or contacted another authority.");
             report = Run(targets, target => new TimeReport(), cancellation.Token);
             Assert(calls.Count == 0 && report.Contains("3 not attempted."), "A pre-cancelled batch contacted a CA.");
-            foreach (var invalid in new string[][] { [targets[0], "All CAs"], [] })
+            foreach (var invalid in new string[][]
+                { [targets[0], "All CAs"], [targets[0], "one\\  "], [targets[0], "one\\CA\0Other"], [] })
             {
                 Reject<ArgumentException>(() => Run(invalid, target => new TimeReport()),
                     "Invalid targets were accepted.");

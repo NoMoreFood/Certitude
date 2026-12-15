@@ -29,17 +29,19 @@ namespace Certitude
         public bool ServerAuthentication { get; set; } = true;
         public bool ClientAuthentication { get; set; }
 
+        internal static string ValidateTemplate(string value) => Regex.IsMatch(value, @"\A[A-Za-z0-9_.-]*\z") ?
+            value : throw new ArgumentException("Enter the template's internal name or OID, without spaces.");
+
         public string CreateInf()
         {
             // Reject subjects, algorithms, and template values that cannot be represented safely in a certreq INF.
             if (string.IsNullOrWhiteSpace(Subject) || Subject.IndexOfAny(new[] { '\r', '\n', '\0', '"', '%' }) >= 0)
                 throw new ArgumentException("Enter an X.500 subject (for example CN=server.example.com), " +
                     "without quotes or percent signs.");
-            new X500DistinguishedName(Subject);
+            _ = new X500DistinguishedName(Subject);
             if (Algorithm is not ("RSA 2048" or "RSA 3072" or "RSA 4096" or "ECDSA P-256" or "ECDSA P-384"))
                 throw new ArgumentException("Choose a supported RSA or ECDSA key.");
-            if (Template.Length > 0 && !Regex.IsMatch(Template, @"^[A-Za-z0-9_.-]+$"))
-                throw new ArgumentException("Enter the template's internal name or OID, without spaces.");
+            ValidateTemplate(Template);
 
             // Normalize and deduplicate DNS SANs separately from IP SANs.
             var dns = DnsNames.Split(new[] { '\r', '\n', ',', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
@@ -119,11 +121,7 @@ namespace Certitude
         public static EnrollmentResult Request(string configuration, byte[] requestBytes,
             int requestId, string template)
         {
-            // Validate the CA and request identifiers before making an enrollment call.
-            new CertificateStore(configuration);
-            if (template.Length > 0 && !Regex.IsMatch(template, @"^[A-Za-z0-9_.-]+$"))
-                throw new ArgumentException("Enter the template's internal name or OID.");
-            if (requestBytes == null && requestId <= 0) throw new ArgumentException("Enter a positive request ID.");
+            // Use the CA and request inputs validated before confirmation.
             using var scope = ComScope<ICertRequest>.Create("CertificateAuthority.Request");
             // Submit a new request or retrieve the existing request while retaining the CA disposition.
             var request = scope.Value;

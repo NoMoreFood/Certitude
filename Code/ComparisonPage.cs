@@ -428,10 +428,10 @@ namespace Certitude
             {
                 if (kind.SelectedIndex >= 2)
                 {
-                    new CertificateStore(ca.Text.Trim());
+                    var configuration = CaDirectory.RequireConfiguration(ca.Text.Trim());
                     if (!int.TryParse(index.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
                         throw new ArgumentException("Enter a CA certificate index of zero or greater.");
-                    Source = ComparisonSource.Crl(ca.Text.Trim(), number, kind.SelectedIndex == 3);
+                    Source = ComparisonSource.Crl(configuration, number, kind.SelectedIndex == 3);
                 }
                 else if (grid.SelectedItem is CertificateRow row)
                     Source = ComparisonSource.Record(loadedCa, row.RequestId, kind.SelectedIndex == 1);

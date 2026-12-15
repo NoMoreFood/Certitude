@@ -24,8 +24,12 @@ namespace Certitude
     {
         internal const string AllAuthorities = "All CAs";
 
-        internal static bool IsConfiguration(string value) => !string.IsNullOrWhiteSpace(value) &&
-            value.IndexOf('\\') > 0 && !value.EndsWith("\\") && value.IndexOfAny(['\r', '\n', '"']) < 0;
+        private static bool IsConfiguration(string value) =>
+            value?.Split('\\') is { Length: 2 } parts && !parts.Any(string.IsNullOrWhiteSpace) &&
+            !value.Any(char.IsControl) && value.IndexOf('"') < 0;
+
+        internal static string RequireConfiguration(string value) => IsConfiguration(value) ? value :
+            throw new ArgumentException("Enter the CA as SERVER\\CA name.");
 
         internal static string[] Configurations(IEnumerable<string> configurations)
         {
@@ -37,7 +41,7 @@ namespace Certitude
             return values.Where(value =>
             {
                 var parts = value.Split('\\');
-                return parts.Length != 2 || parts[0].Contains(".") || !values.Any(other =>
+                return parts[0].Contains(".") || !values.Any(other =>
                     other.StartsWith(parts[0] + ".", StringComparison.OrdinalIgnoreCase) &&
                     other.EndsWith("\\" + parts[1], StringComparison.OrdinalIgnoreCase));
             }).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -274,9 +278,7 @@ namespace Certitude
         public CertificateStore(string configuration)
         {
             // Require a usable server and CA name before retaining the connection target.
-            if (!CaDirectory.IsConfiguration(configuration))
-                throw new ArgumentException("Enter the CA as SERVER\\CA name.");
-            Configuration = configuration;
+            Configuration = CaDirectory.RequireConfiguration(configuration);
         }
 
         public static string LocalConfiguration()

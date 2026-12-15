@@ -35,7 +35,7 @@ namespace Certitude
             CancellationToken token, Action<string> progress)
         {
             // Validate every target before starting and attempt each CA once, even after another CA fails.
-            var targets = configurations.Select(config => new CertificateStore(config).Configuration)
+            var targets = configurations.Select(CaDirectory.RequireConfiguration)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (targets.Length == 0) throw new ArgumentException("No certificate authorities are connected.");
             var report = new TimeReport();

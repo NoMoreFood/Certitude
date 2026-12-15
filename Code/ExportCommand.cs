@@ -297,7 +297,7 @@ namespace Certitude
             if (command.Help || command.ListFields) return command;
             if (string.IsNullOrWhiteSpace(command.Output)) throw new ArgumentException("Specify --output <CSV file>.");
             command.Output = Path.GetFullPath(command.Output);
-            if (command.Configuration != null) new CertificateStore(command.Configuration);
+            if (command.Configuration != null) CaDirectory.RequireConfiguration(command.Configuration);
             return command;
         }
 

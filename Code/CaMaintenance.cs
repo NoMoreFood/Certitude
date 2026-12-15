@@ -79,11 +79,11 @@ namespace Certitude
         internal static void ValidateLocalTarget(string configuration)
         {
             // Match both the local host and active CA before allowing database or service changes.
-            var parsed = new CertificateStore(configuration).Configuration;
-            var separator = parsed.IndexOf('\\');
+            CaDirectory.RequireConfiguration(configuration);
+            var separator = configuration.IndexOf('\\');
             var local = CertificateStore.LocalConfiguration();
-            if (!CaServerStatistics.IsLocalHost(parsed.Substring(0, separator)) || string.IsNullOrEmpty(local) ||
-                !string.Equals(parsed.Substring(separator + 1), local.Substring(local.IndexOf('\\') + 1),
+            if (!CaServerStatistics.IsLocalHost(configuration.Substring(0, separator)) || string.IsNullOrEmpty(local) ||
+                !string.Equals(configuration.Substring(separator + 1), local.Substring(local.IndexOf('\\') + 1),
                     StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Run database maintenance on the selected CA server. " +
                     "The selection must match this machine's active CA.");
@@ -98,7 +98,7 @@ namespace Certitude
         {
             // Build the review first and allow remote connectivity checks without a local backup plan.
             var plan = new MaintenancePlan { Operation = operation,
-                Configuration = new CertificateStore(configuration).Configuration };
+                Configuration = CaDirectory.RequireConfiguration(configuration) };
             plan.Review = Caption(operation) + "\r\nCA: " + configuration + "\r\n\r\n" + Description(operation);
             if (operation == MaintenanceOperation.Health) return plan;
             ValidateLocalTarget(configuration);

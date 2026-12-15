@@ -1083,15 +1083,14 @@ namespace Certitude
             retrieve ? "Retrieving request…" : "Submitting request…", async token =>
         {
             // Validate the CA target and request ID or file before submitting or retrieving.
-            var config = configuration.Text.Trim();
-            new CertificateStore(config);
+            var config = CaDirectory.RequireConfiguration(configuration.Text.Trim());
             var id = 0;
             if (retrieve && (!int.TryParse(requestId.Text, out id) || id < 1))
                 throw new ArgumentException("Enter a positive request ID.");
 
             // Confirm new submissions with their selected template before contacting the CA.
             var bytes = retrieve ? null : await ReadInput(requestPath.Text, token);
-            var templateName = template.Text.Trim();
+            var templateName = retrieve ? "" : CsrOptions.ValidateTemplate(template.Text.Trim());
             if (!retrieve && !await Confirm("Submit request to AD CS", "CA: " + config + "\r\nRequest: " + requestPath.Text +
                 "\r\nTemplate: " + (templateName.Length == 0 ? "From request / CA policy" : templateName))) return;
 
