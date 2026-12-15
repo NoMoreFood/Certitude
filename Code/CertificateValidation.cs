@@ -88,7 +88,7 @@ namespace Certitude
                     var bytes = CertificateUtilities.ReadEncoded(path, token: token);
                     var kind = X509Certificate2.GetCertContentType(bytes);
                     if (kind == X509ContentType.Cert) extra.Add(CertificateUtilities.SingleCertificate(bytes));
-                    else if (kind == X509ContentType.Pkcs7) extra.Import(bytes);
+                    else if (kind == X509ContentType.Pkcs7) extra.Import(CertificateUtilities.SingleContainer(bytes));
                     else throw new ArgumentException(
                         "Issuer files must contain public certificates or a PKCS #7 chain.");
                 }

@@ -112,7 +112,7 @@ namespace Certitude
             else if (type == X509ContentType.Pkcs7)
             {
                 var cms = new SignedCms();
-                cms.Decode(bytes);
+                cms.Decode(SingleContainer(bytes));
                 if (cms.SignerInfos.Count != 0 || cms.ContentInfo.Content.Length != 0)
                     throw new InvalidDataException("Expected a certificates-only PKCS #7 response.");
                 certs = cms.Certificates;

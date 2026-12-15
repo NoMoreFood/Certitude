@@ -270,6 +270,35 @@ namespace Certitude
             catch { certificate.Dispose(); throw; }
         }
 
+        internal static byte[] SingleContainer(byte[] encoded)
+        {
+            // Skip one PKCS #7 or PFX sequence. BER streaming encoders may nest indefinite-length containers.
+            var position = 0;
+            var depth = 0;
+            do
+            {
+                if (position + 1 < encoded.Length && (encoded[position] & 0x20) != 0 && encoded[position + 1] == 0x80)
+                {
+                    depth++;
+                    position += 2;
+                }
+                else if (depth > 0 && position + 1 < encoded.Length &&
+                    encoded[position] == 0 && encoded[position + 1] == 0)
+                {
+                    depth--;
+                    position += 2;
+                }
+                else
+                {
+                    OidNames.ReadElement(encoded, ref position, encoded.Length, out var end);
+                    position = end;
+                }
+            } while (depth > 0);
+            if (encoded[0] != 0x30 || position != encoded.Length)
+                throw new ArgumentException("Select one certificate container without trailing data.");
+            return encoded;
+        }
+
         public static byte[] DecodePublicPem(byte[] bytes)
         {
             // Windows collection import can silently discard data following a single certificate.
@@ -282,7 +311,7 @@ namespace Certitude
                 {
                     using var certificate = SingleCertificate(encoded);
                 }
-                return encoded;
+                return kind is X509ContentType.Pkcs7 or X509ContentType.Pkcs12 ? SingleContainer(encoded) : encoded;
             }
 
             // Binary certificates, chains and PFX files begin with an ASN.1 sequence.

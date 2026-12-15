@@ -100,6 +100,22 @@ namespace Certitude
             using (var publicCertificate = new X509Certificate2(fixtures["ca"]))
             {
                 var pfx = publicCertificate.Export(X509ContentType.Pkcs12, "");
+
+                // Windows import accepts trailing objects after both definite and streaming containers.
+                foreach (var encoded in new[] { pfx, CertificateUtilities.DecodePublicPem(bundle) })
+                {
+                    var start = 0;
+                    OidNames.ReadElement(encoded, ref start, encoded.Length, out var end);
+                    var streaming = new byte[] { 0x30, 0x80 }.Concat(encoded.Skip(start).Take(end - start))
+                        .Concat(new byte[] { 0, 0 }).ToArray();
+                    foreach (var container in new[] { encoded, streaming })
+                    {
+                        Assert(BundleCount(container) == (encoded == pfx ? 1 : 2),
+                            "A valid certificate container lost members.");
+                        Reject<ArgumentException>(() => BundleCount(container.Concat(fixtures["ca"]).ToArray()),
+                            "An import silently discarded data after a certificate container.");
+                    }
+                }
                 Reject<ArgumentException>(() => CertificateUtilities.DecodePublicPem(
                     Encoding.ASCII.GetBytes(certificate + Pem("CERTIFICATE", pfx))),
                     "A PFX concealed inside public certificate armor must be rejected before import.");
