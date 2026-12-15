@@ -17,6 +17,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using static Certitude.CertificateUtilities;
@@ -459,6 +460,84 @@ namespace Certitude
                         SslPolicyErrors.RemoteCertificateChainErrors,
                         "Tunnelling lost the expected TLS name or accepted an untrusted CA. " + tls.Report);
                 }, _ => (Array.Empty<byte>(), ""), TlsServer);
+
+                // Select a folder through the real workspace and fetch an untrusted chain over CONNECT.
+                var parent = Directory.CreateDirectory(Path.Combine(output, "Fetch-" + Guid.NewGuid().ToString("N")));
+                var folder = parent.CreateSubdirectory("Server chain").FullName;
+                var other = Path.Combine(parent.FullName, "File.txt");
+                File.WriteAllText(other, "unrelated");
+                var fetch = new CertificateToolsWindow(names: OidNames.Windows);
+                window.ShowPage(fetch);
+                ((TabControl)Field(fetch, "tabs")).SelectedIndex = 3;
+                var destination = (TextBox)Field(fetch, "chainFolder");
+                destination.Text = parent.FullName;
+                Click(fetch, "_Browse…");
+                var picker = (FilePicker)window.ActivePage;
+                picker.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                var items = (DataGrid)Field(picker, "files");
+                WaitFor(() => items.ItemsSource != null);
+                Assert(items.Items.Count == 1, "The folder picker offered a file as a destination.");
+                items.SelectedIndex = 0;
+                window.FontSize = 18;
+                Render(window, Path.Combine(output, "fetch-folder.png"), 1.5);
+                window.FontSize = 12;
+                Click(picker, "_Select Folder");
+                WaitFor(() => destination.Text == folder);
+                var address = (TextBox)Field(fetch, "chainUrl");
+                var results = (TextBox)Field(fetch, "fetchOutput");
+                foreach (var invalidUrl in new[] { "http://sni.invalid:8443/", "https://user@sni.invalid/" })
+                {
+                    address.Text = invalidUrl;
+                    Complete((Task)Call(fetch, "FetchChain"));
+                    Assert(results.Text.Contains("HTTPS URL") && !listener.Pending(), results.Text);
+                }
+                address.Text = "https://sni.invalid:8443/private?secret=value";
+                Assert(results.Text == "", "A stale chain report survived a change of URL.");
+
+                // Complete TLS with the untrusted server even when it omits the issuer, then close without a GET.
+                Serve(() =>
+                {
+                    Click(fetch, "Fetch And _Save");
+                    WaitFor(() => Field(fetch, "cancellation") == null);
+                }, _ =>
+                {
+                    Assert(headers[0] == "CONNECT sni.invalid:8443 HTTP/1.1", headers[0]);
+                    return (Array.Empty<byte>(), "");
+                }, stream =>
+                {
+                    using var credential = new X509Certificate2(tlsCert.Export(X509ContentType.Pfx));
+                    using var ssl = new SslStream(stream);
+                    ssl.AuthenticateAsServer(credential, false, SslProtocols.Tls12, false);
+                    Assert(ssl.ReadByte() == -1, "Fetching the chain sent application data.");
+                });
+                var saved = Directory.GetFiles(folder);
+                Assert(saved.Length == 1 && results.Text.Contains("RemoteCertificateChainErrors") &&
+                    !results.Text.Contains("RemoteCertificateNameMismatch") && !results.Text.Contains("secret") &&
+                    File.ReadAllBytes(saved[0]).SequenceEqual(tlsCert.RawData), results.Text);
+                window.FontSize = 18;
+                Render(window, Path.Combine(output, "fetch-text-150.png"), 1);
+                window.FontSize = 12;
+                window.ClosePage(fetch, null);
+
+                // A longer chain can reuse a leaf. A conflicting issuer must leave the entire batch untouched.
+                byte[][] presented = [tlsCert.RawData, tlsCert.RawData, ca.RawData, root.RawData];
+                SaveChain(presented, folder, new TimeReport(), default);
+                var paths = Directory.GetFiles(folder).OrderBy(file => file).ToArray();
+                Assert(paths.Length == 3 && File.ReadAllBytes(paths[0]).SequenceEqual(tlsCert.RawData) &&
+                    File.ReadAllBytes(paths[1]).SequenceEqual(ca.RawData) &&
+                    File.ReadAllBytes(paths[2]).SequenceEqual(root.RawData), "Incorrect certificate chain export.");
+                File.Delete(paths[0]);
+                File.WriteAllText(paths[2], "keep");
+                Reject<IOException>(() => SaveChain(presented, folder, new TimeReport(), default),
+                    "A conflicting issuer was overwritten.");
+                Assert(!File.Exists(paths[0]) && File.ReadAllText(paths[2]) == "keep", "Partial chain saved.");
+                foreach (var file in paths) File.Delete(file);
+                File.Delete(other);
+                Directory.Delete(folder);
+                parent.Delete();
+                Console.WriteLine("Server chain retrieval, folder selection and collision handling passed.");
+
+                // The fetch must not relax TLS validation for later HTTPS calls.
                 Serve(() => Reject<WebException>(() => NetworkAccess.Current.Fetch(
                     new Uri("https://sni.invalid/mscep"), 5, 4096, default), "HTTPS accepted an untrusted CA."), _ =>
                 {
@@ -537,6 +616,16 @@ namespace Certitude
                     act();
                 }
                 NetworkAccess.Current = NetworkAccess.Parse(NetworkAccess.Direct);
+                using (var stop = new CancellationTokenSource())
+                {
+                    var stalled = FetchChain($"https://127.0.0.1:{port}", output, false, stop.Token);
+                    Stall(() =>
+                    {
+                        stop.Cancel();
+                        Reject<OperationCanceledException>(() => stalled.GetAwaiter().GetResult(),
+                            "Cancelling a stalled TLS handshake did not stop the fetch.");
+                    });
+                }
                 var timeout = Task.Run(() => Reject<TimeoutException>(() => NetworkAccess.Current.Fetch(
                     new Uri($"http://127.0.0.1:{port}/slow"), 1, 4096, default), "HTTP deadline was ignored."));
                 Stall(() => Assert(timeout.Wait(5000), "The HTTP deadline left the request blocked."));

@@ -189,7 +189,7 @@ namespace Certitude
 
     internal sealed class FilePicker : WorkspacePage
     {
-        private readonly bool save;
+        private readonly bool save, foldersOnly;
         private readonly TextBox folder = new TextBox { Width = 420, Margin = new Thickness(0, 0, 8, 4) };
         private readonly TextBox names = new TextBox();
         private readonly ComboBox formats = new ComboBox { Width = 240, Margin = new Thickness(0, 0, 8, 4) };
@@ -212,11 +212,12 @@ namespace Certitude
             return await picker.ShowAsync() == true ? picker : null;
         }
 
-        public FilePicker(bool save = false)
+        public FilePicker(bool save = false, bool foldersOnly = false)
         {
-            // Build folder navigation and choose the open or save workflow for this picker.
+            // Share navigation and new folder creation across file and folder selections.
             this.save = save;
-            Title = save ? "Save File" : "Open File";
+            this.foldersOnly = foldersOnly;
+            Title = foldersOnly ? "Select Folder" : save ? "Save File" : "Open File";
             var panel = new DockPanel { Margin = new Thickness(8) };
             var header = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
             DockPanel.SetDock(header, Dock.Top);
@@ -254,26 +255,40 @@ namespace Certitude
             var footer = new StackPanel();
             DockPanel.SetDock(footer, Dock.Bottom);
             panel.Children.Add(footer);
-            footer.Children.Add(new TextBlock { Text = "File Name / Full Path", Margin = new Thickness(0, 6, 0, 3) });
-            footer.Children.Add(names);
             var choices = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            if (foldersOnly)
+            {
+                folder.TextChanged += (sender, e) => { files.ItemsSource = null; status.Text = ""; };
+                Dialogs.Note(footer, "Select a folder or use the current path. Double-click to open a folder.");
+            }
+            else
+            {
+                footer.Children.Add(new TextBlock
+                    { Text = "File Name / Full Path", Margin = new Thickness(0, 6, 0, 3) });
+                footer.Children.Add(names);
+                choices.Children.Add(formats);
+            }
             footer.Children.Add(choices);
-            choices.Children.Add(formats);
-            Dialogs.Button(choices, save ? "_Save" : "_Open", async () => await Accept());
+            var action = foldersOnly ? "_Select Folder" : save ? "_Save" : "_Open";
+            Dialogs.Button(choices, action, async () => await Accept());
             Dialogs.Button(choices, "_Cancel", Close);
             footer.Children.Add(status);
 
             // Show file metadata and mirror selected filenames into the editable selection field.
             files.Columns.Add(new DataGridTextColumn { Header = "Name", Binding = new Binding(nameof(FileChoice.Name)),
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-            files.Columns.Add(new DataGridTextColumn { Header = "Type",
-                Binding = new Binding(nameof(FileChoice.Type)), Width = 100 });
+            if (!foldersOnly)
+                files.Columns.Add(new DataGridTextColumn { Header = "Type",
+                    Binding = new Binding(nameof(FileChoice.Type)), Width = 100 });
             var modified = new DataGridTextColumn { Header = "Modified (UTC)",
                 SortMemberPath = nameof(FileChoice.Modified),
                 Binding = TimeDisplay.Binding(nameof(FileChoice.Modified), "yyyy-MM-dd HH:mm"),
                 Width = DataGridLength.Auto };
             TimeDisplay.Label(modified, DataGridColumn.HeaderProperty, "Modified (UTC)");
             files.Columns.Add(modified);
+
+            // Reserve space for the full timestamp while the name column fills the remaining width.
+            files.SizeChanged += (sender, e) => modified.MinWidth = 10 * files.FontSize;
             BusyCursor.OnSorting(files);
             files.SelectionChanged += (sender, e) =>
             {
@@ -309,6 +324,13 @@ namespace Certitude
             {
                 // Initialize format choices and selection behavior once when the picker first becomes visible.
                 if (initialized) return;
+                var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                if (foldersOnly)
+                {
+                    initialized = true;
+                    await ReadFolder(string.IsNullOrWhiteSpace(FileName) ? documents : FileName.Trim().Trim('"'));
+                    return;
+                }
                 var parts = Filter.Split('|');
                 patterns = parts.Where((part, i) => i % 2 == 1).ToArray();
                 formats.ItemsSource = parts.Where((part, i) => i % 2 == 0).Select(Dialogs.Caption).ToArray();
@@ -320,9 +342,7 @@ namespace Certitude
                 initialized = true;
 
                 // Start in the supplied file directory or the current user documents folder.
-                var path = Path.IsPathRooted(FileName) ? Path.GetDirectoryName(FileName) :
-                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                await ReadFolder(path);
+                await ReadFolder(Path.IsPathRooted(FileName) ? Path.GetDirectoryName(FileName) : documents);
             };
             Closing += (sender, e) => generation++;
         }
@@ -340,7 +360,8 @@ namespace Certitude
                 files.ItemsSource = null;
                 status.Text = "Reading Folder…";
                 const int displayLimit = 5000;
-                var pattern = patterns[Math.Max(0, formats.SelectedIndex)].Split(';');
+                var pattern = foldersOnly ? Array.Empty<string>() :
+                    patterns[Math.Max(0, formats.SelectedIndex)].Split(';');
                 var rows = await Task.Run(() => new DirectoryInfo(path).EnumerateFileSystemInfos()
                     .Where(item => (item.Attributes & FileAttributes.Directory) != 0 || pattern.Any(filter =>
                         filter == "*.*" || item.Name.EndsWith(filter.TrimStart('*'), StringComparison.OrdinalIgnoreCase)))
@@ -351,10 +372,10 @@ namespace Certitude
                     }).OrderByDescending(item => item.Directory).ThenBy(item => item.Name).ToArray());
 
                 // Publish only the current request and cap the displayed list while allowing full-path entry.
-                if (request != generation) return;
+                if (request != generation || foldersOnly && folder.Text != path) return;
                 files.ItemsSource = rows.Take(displayLimit).ToArray();
-                status.Text = rows.Length > displayLimit ?
-                    "Showing 5,000 Entries. Enter A Full Path To Select Another File." : rows.Length + " Entries";
+                status.Text = rows.Length > displayLimit ? "Showing 5,000 entries. Enter a full path to select " +
+                    "another item." : rows.Length == 1 ? "1 Entry" : rows.Length + " Entries";
             }
             catch (Exception error) { if (request == generation) status.Text = CaAdministration.Error(error); }
         }
@@ -369,6 +390,19 @@ namespace Certitude
             var request = generation;
             try
             {
+                // Accept a highlighted child folder or the path itself, including a newly created folder.
+                if (foldersOnly)
+                {
+                    var path = (files.SelectedItem as FileChoice)?.Path ??
+                        Path.GetFullPath(Environment.ExpandEnvironmentVariables(folder.Text.Trim().Trim('"')));
+                    if (!await Task.Run(() => Directory.Exists(path)))
+                        throw new DirectoryNotFoundException("Select an existing folder.");
+                    if (request != generation) return;
+                    FileName = path;
+                    DialogResult = true;
+                    return;
+                }
+
                 // Resolve typed names against the current folder and allow directory entries to navigate.
                 var paths = names.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(name => Path.GetFullPath(Path.Combine(folder.Text, name.Trim().Trim('"')))).ToArray();

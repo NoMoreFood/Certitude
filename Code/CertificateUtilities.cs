@@ -625,26 +625,16 @@ namespace Certitude
             if (expected.Length > 0 && !Regex.IsMatch(expected, @"^(?:[0-9A-F]{40}|[0-9A-F]{64})$"))
                 throw new ArgumentException("The expected thumbprint must be SHA-1 (40 hex digits) or SHA-256 (64).");
 
-            // Initialize a diagnostic report and a connection deadline linked to cancellation.
+            // Initialize a diagnostic report before connecting.
             token.ThrowIfCancellationRequested();
             InventoryCertificate leafInfo = null;
             var result = new TlsProbeResult { PolicyErrors = SslPolicyErrors.RemoteCertificateNotAvailable };
             var report = new TimeReport($"TLS endpoint: {host}:{port}\r\nSNI / expected name: {serverName}\r\n")
                 .Append("Checked: ").AppendTime(DateTime.UtcNow).AppendLine()
                 .AppendLine($"Revocation: {(revocation ? "Windows online check" : "NOT CHECKED")}");
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            using var client = new TcpClient(Socket.OSSupportsIPv6 ?
-                AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
-            // Close the socket on cancellation so connection and handshake waits can end.
-            deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
-            using var registration = deadline.Token.Register(client.Close);
             try
             {
-                // Connect with IPv4 or IPv6 support before starting certificate negotiation.
-                if (client.Client.AddressFamily == AddressFamily.InterNetworkV6) client.Client.DualMode = true;
-                await NetworkAccess.Current.ConnectTls(client, host, port, report, deadline.Token, direct)
-                    .ConfigureAwait(false);
-                using var ssl = new SslStream(client.GetStream(), false,
+                await Handshake(host, port, serverName, revocation, seconds, token, report, direct,
                     (sender, certificate, chain, errors) =>
                 {
                     // Capture the presented certificate and Windows policy result for diagnosis.
@@ -672,25 +662,16 @@ namespace Certitude
                     }
                     // Capture diagnostics while preserving the normal TLS validation decision.
                     return errors == SslPolicyErrors.None;
-                });
-                // Complete the handshake and report the negotiated TLS parameters.
-                await ssl.AuthenticateAsClientAsync(serverName, new X509CertificateCollection(),
-                    SslProtocols.None, revocation).ConfigureAwait(false);
+                }).ConfigureAwait(false);
                 result.HandshakeCompleted = true;
-                report.AppendLine($"Negotiated: {ssl.SslProtocol}; " +
-                    $"{ssl.CipherAlgorithm} {ssl.CipherStrength} bits; " +
-                    $"hash {ssl.HashAlgorithm}; exchange {ssl.KeyExchangeAlgorithm}");
             }
-            // .NET Framework EndConnect can throw when cancellation closes its socket concurrently.
-            catch (Exception error) when (deadline.IsCancellationRequested ||
-                error is SocketException or IOException or AuthenticationException or
-                    InvalidOperationException or CryptographicException)
+            catch (TimeoutException error) { report.AppendLine(error.Message); }
+            catch (Exception error) when (error is SocketException or IOException or AuthenticationException or
+                InvalidOperationException or CryptographicException)
             {
-                // Distinguish user cancellation from a timeout or rejected TLS connection.
-                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
-                report.AppendLine(deadline.IsCancellationRequested ? "Connection or handshake timed out." :
-                    "TLS connection rejected/failed: " + error.Message);
+                report.AppendLine("TLS connection rejected/failed: " + error.Message);
             }
+
             // Compare the presented certificate against the optional expected fingerprint.
             token.ThrowIfCancellationRequested();
             if (leafInfo != null && expected.Length > 0)
@@ -707,6 +688,113 @@ namespace Certitude
                 "may still require a service binding update.");
             result.Report = report;
             return result;
+        }
+
+        private static async Task Handshake(string host, int port, string serverName, bool revocation, int seconds,
+            CancellationToken token, TimeReport report, bool direct, RemoteCertificateValidationCallback validate)
+        {
+            // Close the socket on cancellation so connection and handshake waits can end.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var client = new TcpClient(Socket.OSSupportsIPv6 ?
+                AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
+            deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
+            using var registration = deadline.Token.Register(client.Close);
+            try
+            {
+                // End the connection after TLS negotiation without sending application data or client credentials.
+                if (client.Client.AddressFamily == AddressFamily.InterNetworkV6) client.Client.DualMode = true;
+                await NetworkAccess.Current.ConnectTls(client, host, port, report, deadline.Token, direct)
+                    .ConfigureAwait(false);
+                using var ssl = new SslStream(client.GetStream(), false, validate);
+                await ssl.AuthenticateAsClientAsync(serverName, new X509CertificateCollection(),
+                    SslProtocols.None, revocation).ConfigureAwait(false);
+                deadline.Token.ThrowIfCancellationRequested();
+                report.AppendLine($"Negotiated: {ssl.SslProtocol}; " +
+                    $"{ssl.CipherAlgorithm} {ssl.CipherStrength} bits; " +
+                    $"hash {ssl.HashAlgorithm}; exchange {ssl.KeyExchangeAlgorithm}");
+            }
+            catch (Exception error) when (deadline.IsCancellationRequested)
+            {
+                // Closing a pending .NET Framework socket can surface as a connection error.
+                token.ThrowIfCancellationRequested();
+                throw new TimeoutException("Connection or handshake timed out.", error);
+            }
+        }
+
+        internal static async Task<(string Summary, string Report)> FetchChain(string url, string folder,
+            bool direct, CancellationToken token)
+        {
+            // Use the URL authority for both the connection and SNI. Never request or log the resource.
+            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+                !uri.IsWellFormedOriginalString() || uri.UserInfo.Length != 0 || uri.Port < 1)
+                throw new ArgumentException("Enter an HTTPS URL without credentials, such as https://server:443/.");
+            var host = NormalizeHost(uri.IdnHost);
+            if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("Select an existing output folder.");
+            folder = Path.GetFullPath(folder);
+            var report = new TimeReport().AppendLine("TLS endpoint: " + uri.Authority);
+            var presented = new List<byte[]>();
+            var policy = SslPolicyErrors.RemoteCertificateNotAvailable;
+
+            // Accept an untrusted certificate only on this handshake-only connection.
+            await Handshake(host, uri.Port, host, false, 15, token, report, direct,
+                (sender, certificate, chain, errors) =>
+            {
+                if (certificate == null) return false;
+                policy = errors;
+                presented.Add(certificate.GetRawCertData());
+
+                // Framework SslStream places the peer's store in ExtraStore. ChainElements can add local issuers.
+                if (chain != null)
+                    foreach (var extra in chain.ChainPolicy.ExtraStore) presented.Add(extra.RawData);
+                return true;
+            }).ConfigureAwait(false);
+            if (presented.Count == 0) throw new AuthenticationException("The server did not present a certificate.");
+
+            // Keep validation warnings separate from the outcome of saving the presented certificates.
+            var output = new TimeReport().AppendLine("Windows TLS policy: " + policy + " (revocation not checked)");
+            if (policy != SslPolicyErrors.None)
+                output.AppendLine("Verify the SHA-256 fingerprints independently before trusting these certificates.");
+            output.AppendLine().AppendLine("Output folder: " + folder)
+                .AppendLine("Files are named by SHA-256 fingerprint, starting with the server certificate.");
+            var summary = SaveChain(presented, folder, output, token);
+            if (policy != SslPolicyErrors.None) summary += " Windows reported certificate errors.";
+            return (summary, output.AppendLine().Append(report).ToString());
+        }
+
+        internal static string SaveChain(IEnumerable<byte[]> presented, string folder, TimeReport report,
+            CancellationToken token)
+        {
+            // Check the entire set for conflicts before publishing any files. The leaf can also be in ExtraStore.
+            var pending = new List<(string Path, byte[] Bytes)>();
+            var count = 0;
+            foreach (var group in presented.GroupBy(Sha256))
+            {
+                token.ThrowIfCancellationRequested();
+                var bytes = group.First();
+                using var certificate = new X509Certificate2(bytes);
+                var name = $"{++count:D2}-{group.Key}.cer";
+                var file = new FileInfo(Path.Combine(folder, name));
+                if (file.Exists)
+                {
+                    if (file.Length != bytes.Length || !File.ReadAllBytes(file.FullName).SequenceEqual(bytes))
+                        throw new IOException("A different file already exists at " + file.FullName);
+                }
+                else if (Directory.Exists(file.FullName))
+                    throw new IOException("A folder already exists at " + file.FullName);
+                else pending.Add((file.FullName, bytes));
+                report.AppendLine().AppendLine(certificate.Subject).AppendLine(name);
+            }
+
+            // Never replace a file that appeared after the check.
+            foreach (var file in pending)
+            {
+                token.ThrowIfCancellationRequested();
+                WriteAtomic(file.Path, file.Bytes);
+            }
+            if (pending.Count == 0) return "All certificates are already saved.";
+            if (count == 1) return "Saved the server certificate. No issuers were presented.";
+            return pending.Count == count ? $"Saved {count} certificates." :
+                $"Saved {pending.Count} of {count} certificates. The rest were already saved.";
         }
 
         internal static string Sha256(byte[] bytes)

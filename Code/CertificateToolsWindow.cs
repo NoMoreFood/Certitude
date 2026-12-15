@@ -55,6 +55,8 @@ namespace Certitude
         private TextBox expected;
         private TextBox timeout;
         private CheckBox checkRevocation, directTls;
+        private TextBox chainUrl, chainFolder, fetchOutput;
+        private CheckBox directFetch;
         private TextBox subject;
         private TextBox dns;
         private TextBox ips;
@@ -95,6 +97,7 @@ namespace Certitude
             BuildInventory();
             BuildTls();
             BuildEnrollment(config);
+            BuildChainFetch();
             searchTimer.Tick += (sender, e) => { searchTimer.Stop(); ApplyFilters(); };
             search.TextChanged += (sender, e) => { searchTimer.Stop(); searchTimer.Start(); };
             validity.SelectionChanged += (sender, e) => ApplyFilters();
@@ -113,7 +116,7 @@ namespace Certitude
             };
 
             // Explain the available tools and load the initial Windows store once.
-            status.Text = "Load a Windows store, open a certificate file, check a TLS endpoint, or create a request.";
+            status.Text = "Open a store or file, check a TLS endpoint, create a request, or fetch a server chain.";
             OnFirstLoad(Reload);
         }
 
@@ -137,7 +140,7 @@ namespace Certitude
             return check;
         }
 
-        private async Task Run(string message, Func<CancellationToken, Task> operation)
+        private async Task Run(string message, Func<CancellationToken, Task> operation, bool resolveNames = true)
         {
             // Serialize tool operations and expose a shared cancellation control.
             if (cancellation != null) return;
@@ -151,21 +154,23 @@ namespace Certitude
             try
             {
                 // Refresh OID names before running the operation and append resolution status.
-                oids = await Task.Run(() => oidNames.Value.Refresh(), request.Token);
+                if (resolveNames) oids = await Task.Run(() => oidNames.Value.Refresh(), request.Token);
                 request.Token.ThrowIfCancellationRequested();
                 await operation(request.Token);
-                status.Text += " · " + oids.Status;
+                if (resolveNames) status.Text += " · " + oids.Status;
             }
             catch (OperationCanceledException)
             {
-                status.Text = "Cancelled. Completed key/store/CA changes remain applied; review before retrying.";
+                status.Text = tabs.SelectedIndex == 3 ? "Fetch cancelled. Any saved files remain in the folder." :
+                    "Cancelled. Completed key/store/CA changes remain applied; review before retrying.";
             }
             catch (Exception error)
             {
                 // Display the complete failure in the active tool and a concise status message.
                 var messageText = CaAdministration.Error(error);
                 status.Text = messageText.Replace("\r", "").Split('\n')[0];
-                var output = tabs.SelectedIndex switch { 0 => details, 1 => tlsOutput, _ => enrollmentOutput };
+                var output = tabs.SelectedIndex switch
+                    { 0 => details, 1 => tlsOutput, 2 => enrollmentOutput, _ => fetchOutput };
                 if (tabs.SelectedIndex == 1) tlsResult = null;
                 if (tabs.SelectedIndex == 2) enrollmentResult = null;
                 output?.Text = "Operation failed\r\n\r\n" + messageText;
@@ -879,6 +884,63 @@ namespace Certitude
                     result.Certificate, status);
             if (path != null) status.Text = "Saved " + path;
         }
+
+        private void BuildChainFetch()
+        {
+            // Collect the URL and destination independently of the endpoint validation settings.
+            var header = new StackPanel();
+            var page = Page("_Fetch Chain", header);
+            Dialogs.Note(header, "Save the TLS certificates sent by the server as .cer files, even if untrusted. " +
+                "No certificates are installed.");
+            chainUrl = Dialogs.Field(header, "HTTPS _URL", width: 640);
+            chainUrl.ToolTip = "Only the host and port are used, for example https://server.example.com:443/.";
+            var destination = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            header.Children.Add(destination);
+            chainFolder = new TextBox { Width = 480 };
+            chainFolder.SetBinding(ToolTipProperty, new Binding(nameof(TextBox.Text)) { Source = chainFolder });
+            Dialogs.StackedField(destination, "_Output Folder", chainFolder);
+            Dialogs.Button(destination, "_Browse…", async () =>
+            {
+                var picker = new FilePicker(foldersOnly: true) { Owner = this, FileName = chainFolder.Text };
+                if (await picker.ShowAsync() == true) chainFolder.Text = picker.FileName;
+            }).VerticalAlignment = VerticalAlignment.Bottom;
+
+            // Route through the same manual proxy as the TLS check unless explicitly bypassed.
+            var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            header.Children.Add(actions);
+            Dialogs.Button(actions, "Fetch and _Save", async () => await FetchChain());
+            directFetch = Check(actions, "Bypass Manual Proxy");
+            directFetch.VerticalAlignment = VerticalAlignment.Center;
+            directFetch.Loaded += (sender, e) => directFetch.Visibility = NetworkAccess.Current.Address == null ?
+                Visibility.Collapsed : Visibility.Visible;
+            fetchOutput = Dialogs.OutputBox();
+            page.Children.Add(fetchOutput);
+            Dialogs.ScrollHeader(page, header, 90);
+
+            // Discard the previous file list when the destination or connection changes.
+            void Invalidate(object sender, RoutedEventArgs e)
+            {
+                if (fetchOutput.Text.Length == 0) return;
+                fetchOutput.Clear();
+                status.Text = "Settings changed. Fetch the chain again.";
+            }
+            chainUrl.TextChanged += Invalidate;
+            chainFolder.TextChanged += Invalidate;
+            directFetch.Checked += Invalidate;
+            directFetch.Unchecked += Invalidate;
+        }
+
+        private Task FetchChain() => Run("Fetching the server certificate chain…", async token =>
+        {
+            // Keep network and filesystem work off the UI thread.
+            fetchOutput.Clear();
+            var url = chainUrl.Text;
+            var folder = Environment.ExpandEnvironmentVariables(chainFolder.Text.Trim().Trim('"'));
+            var direct = directFetch.IsChecked == true;
+            var result = await Task.Run(() => CertificateUtilities.FetchChain(url, folder, direct, token), token);
+            fetchOutput.Text = result.Report;
+            status.Text = result.Summary;
+        }, resolveNames: false);
 
         private void BuildEnrollment(string config)
         {
