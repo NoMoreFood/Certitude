@@ -94,7 +94,6 @@ namespace Certitude
         public string TemplateDisplayName => ResolvedTemplate?.DisplayName ?? Template;
         public string TemplateName => ResolvedTemplate?.Name ?? Template;
         public string TemplateOid => ResolvedTemplate?.Oid ?? "";
-        public string TemplateLabel => ResolvedTemplate?.Label ?? Template;
         public string SerialNumber { get; set; }
         public DateTime? NotBefore { get; set; }
         public DateTime? NotAfter { get; set; }
