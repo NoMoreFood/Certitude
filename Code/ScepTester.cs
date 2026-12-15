@@ -165,7 +165,8 @@ namespace Certitude
         private readonly X509Certificate2Collection authorities = new X509Certificate2Collection();
         private readonly RSACng key;
         private readonly CertificateRequest request;
-        private readonly X509Certificate2 client, recipient;
+        private readonly X509Certificate2 client;
+        private readonly CmsRecipient encryptionRecipient;
         internal string TransactionId { get; }
         internal string AuthoritySummary { get; }
         internal bool CanPoll { get; private set; }
@@ -180,7 +181,7 @@ namespace Certitude
                 server.LoadAuthorities(fingerprint, authorities);
                 var candidates = authorities.Cast<X509Certificate2>().Where(cert =>
                     cert.PublicKey.Oid.Value == "1.2.840.113549.1.1.1").ToArray();
-                recipient = candidates.Where(cert => Allows(cert, X509KeyUsageFlags.KeyEncipherment))
+                var recipient = candidates.Where(cert => Allows(cert, X509KeyUsageFlags.KeyEncipherment))
                     .OrderBy(ScepTester.IsCa).ThenBy(cert => candidates.Any(other => other != cert &&
                         ScepTester.IsCa(other) && CertificateValidation.SignedBy(other, cert)))
                     .ThenByDescending(cert => cert.NotBefore).FirstOrDefault();
@@ -190,6 +191,7 @@ namespace Certitude
                 if (recipient == null) throw new InvalidDataException(
                     "No trusted RSA encryption certificate was found. HTTP RA certificates need the " +
                     "Certificate Request Agent application policy.");
+                encryptionRecipient = new CmsRecipient(recipient);
                 var signers = authorities.Cast<X509Certificate2>().Where(cert =>
                     Allows(cert, X509KeyUsageFlags.DigitalSignature)).ToArray();
                 if (signers.Length == 0)
@@ -221,6 +223,7 @@ namespace Certitude
         {
             // Reuse the original transaction and key for CertPoll, with a fresh nonce for every exchange.
             token.ThrowIfCancellationRequested();
+            var recipient = encryptionRecipient.Certificate;
             var issuer = ScepTester.IsCa(recipient) ? recipient.SubjectName : recipient.IssuerName;
             var payload = poll ? Der(0x30, issuer.RawData, client.SubjectName.RawData) : SigningRequest(challenge);
             byte[] message;
@@ -232,7 +235,7 @@ namespace Certitude
                 var tripleDes = !standard && !server.Supports("AES") && server.Supports("DES3");
                 var envelope = new EnvelopedCms(new ContentInfo(payload), new AlgorithmIdentifier(
                     new Oid(tripleDes ? "1.2.840.113549.3.7" : "2.16.840.1.101.3.4.1.2")));
-                envelope.Encrypt(new CmsRecipient(recipient));
+                envelope.Encrypt(encryptionRecipient);
                 var cms = new SignedCms(new ContentInfo(envelope.Encode()));
                 var digest = standard ? "SHA-256" : new[] { "SHA-256", "SHA-512", "SHA-1" }
                     .FirstOrDefault(server.Supports) ?? "SHA-256";

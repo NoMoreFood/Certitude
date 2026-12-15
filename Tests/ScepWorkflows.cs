@@ -356,9 +356,10 @@ namespace Certitude
                 }
 
                 Discover();
-                Reject<ArgumentException>(() => new ScepEnrollment(target, "CN=Test", ""), "Unpinned HTTP enrollment.");
-                Reject<InvalidDataException>(() => new ScepEnrollment(target, "CN=Test",
-                    Sha256(bundle)), "Accepted a bundle hash in place of the pinned CA.");
+                Reject<ArgumentException>(() => new ScepEnrollment(target, "CN=Test", "").Dispose(),
+                    "Unpinned HTTP enrollment.");
+                Reject<InvalidDataException>(() => new ScepEnrollment(target, "CN=Test", Sha256(bundle)).Dispose(),
+                    "Accepted a bundle hash in place of the pinned CA.");
                 using (var test = new ScepEnrollment(target, "CN=Test", Sha256(root.RawData)))
                 {
                     Assert(test.AuthoritySummary.Contains("CN=SCEP Encryption") &&
