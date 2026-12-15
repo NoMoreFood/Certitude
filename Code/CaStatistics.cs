@@ -304,9 +304,10 @@ namespace Certitude
                     // Report operating system identity, uptime, and physical memory.
                     Add(result.Server, "Operating System", item["Caption"] + " / " + item["Version"] +
                         " / " + item["OSArchitecture"]);
-                    var boot = ManagementDateTimeConverter.ToDateTime(Convert.ToString(item["LastBootUpTime"]));
-                    Add(result.Server, "Last Boot (UTC)", boot.ToUniversalTime());
-                    Add(result.Server, "Server Uptime", (DateTime.Now - boot).ToString(@"d\d\ hh\h\ mm\m"));
+                    var boot = ManagementDateTimeConverter.ToDateTime(
+                        Convert.ToString(item["LastBootUpTime"])).ToUniversalTime();
+                    Add(result.Server, "Last Boot (UTC)", boot);
+                    Add(result.Server, "Server Uptime", (DateTime.UtcNow - boot).ToString(@"d\d\ hh\h\ mm\m"));
                     Add(result.Server, "Visible / Free Physical Memory", Size(Convert.ToInt64(
                         item["TotalVisibleMemorySize"]) * 1024) + " / " + Size(Convert.ToInt64(
                         item["FreePhysicalMemory"]) * 1024));
