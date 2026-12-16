@@ -565,7 +565,7 @@ namespace Certitude
         public static void WriteAtomic(string path, byte[] bytes, bool overwrite = false, bool privateKey = false)
         {
             // Write beside the destination and replace it only after the complete file is ready.
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var temporary = Path.Combine(Path.GetDirectoryName(path), Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
                 if (privateKey)

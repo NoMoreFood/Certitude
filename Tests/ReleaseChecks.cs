@@ -259,6 +259,14 @@ namespace Certitude
             Assert(File.ReadAllBytes(path).SequenceEqual(completed) && Directory.GetFiles(output, "*.tmp").Length == 0,
                 "Export cleanup or overwrite protection failed.");
 
+            // Long, valid export names must leave room for a temporary file in the same directory.
+            var longPath = Path.Combine(output, new string('x', Math.Max(1, 235 - output.Length)) + ".csv");
+            File.WriteAllBytes(longPath, original);
+            source.Export(query, longPath, CancellationToken.None, null, columns, overwrite: true);
+            Assert(File.ReadAllBytes(longPath).SequenceEqual(completed), "Long CSV filename changed the export.");
+            CertificateUtilities.WriteAtomic(longPath, original, overwrite: true);
+            Assert(File.ReadAllBytes(longPath).SequenceEqual(original), "Long filename prevented atomic replacement.");
+
             // A producer that fails after emitting rows must abort the merged result and unblock its peers.
             source.FailAfter = partialRead;
             var merged = new AllCertificateStore(new[] { source, new FixtureStore(targets[1], rows) });

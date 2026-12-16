@@ -1044,7 +1044,7 @@ namespace Certitude
                 throw new IOException("The output file already exists. Use --force to replace it.");
 
             // Write beside the destination so a failed/cancelled export never replaces an existing file.
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var temporary = Path.Combine(Path.GetDirectoryName(path), Guid.NewGuid().ToString("N") + ".tmp");
             long count = 0;
             try
             {
