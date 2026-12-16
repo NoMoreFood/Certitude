@@ -17,8 +17,8 @@ $source = [Security.SecurityElement]::Escape((Join-Path $PSScriptRoot '*.cs'))
 # Compile the application sources with a loopback and UI test entry point in an isolated output directory.
 & $MSBuild "$repository\Code\Certitude.csproj" /nologo /verbosity:minimal /m `
     /p:Configuration=Debug /p:Platform=x64 /p:StartupObject=Certitude.WorkflowChecks /warnaserror `
-    "/p:CustomAfterMicrosoftCommonTargets=$targets" "/p:OutputPath=$output\bin\" `
-    "/p:IntermediateOutputPath=$output\obj\"
+    "/p:CustomAfterMicrosoftCommonTargets=$targets" "/p:OutputPath=$output\bin/" `
+    "/p:IntermediateOutputPath=$output\obj/"
 if ($LASTEXITCODE -ne 0) { throw 'Workflow check build failed.' }
 $process = Start-Process "$output\bin\Certitude.exe" -ArgumentList "`"$repository`"" -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput "$output\checks.txt" -RedirectStandardError "$output\errors.txt"
